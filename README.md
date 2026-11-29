@@ -32,17 +32,26 @@ Status: **Live** = runs on the backend and database. **Prototype** = working scr
 
 ### Mobile banking demo (http://localhost:4000)
 
-A simulated OCBC-style banking app with SpellBreak built in. On a desktop, the list beside the phone jumps to any screen.
+An OCBC-style banking app with SpellBreak built in. On a computer it shows inside a phone frame; on a phone it fills the screen. Log in with a customer account (see the demo logins below).
 
 | Flow | Screens |
 |---|---|
-| Set up | E1: turn on SpellBreak and pick features |
-| Deepfake boss on a video call | E2 urgent transfer → E3 **Smart Pause** pop-up → E4 verify the call recording → E5 deepfake scan result |
+| Set up | E1: turn on SpellBreak and pick features. **Live**: saved to the customer's account |
+| Transfer with Smart Pause | E2 transfer → E3 **Smart Pause** with the reasons from the customer's own history → E4 **Verify first**: paste a message or upload a screenshot, voice note or video call → E5 the real result → cancel, report to OCBC, or go ahead. **Live** |
+| Verify first on its own | Check something before anyone asks for money, and report it. **Live** |
 | QR payment check | E6 "What are you paying for?" → E7 pause when a "government fine" QR pays a personal account |
 | Login Code Guard | E8 |
 | Statement Shield | E9–E10 |
 
-All mobile screens are **Prototype**.
+**Smart Pause** checks every transfer on the server against that customer's own history: a new payee, an unusual amount, a large share of the balance, and whether other customers reported the payee. It only pauses when enough signs stack up (2 by default; each customer can choose 1, 2 or 3 on the Extension page), or when the payee was reported. It never blocks: the customer can always go ahead, and normal payments go straight through.
+
+**Verify first** runs the same live checks as Quick Scam Check, together with the paused payment. **Report to OCBC** sends a real case to the Employee Triage Dashboard and links it to the transfer, so that payee counts as reported for every other customer from then on.
+
+The extension settings (on/off, features, signals before pausing) are saved to the customer's account, so the phone, the platform's Extension page and the server all use the same settings.
+
+The QR payment check (E6–E7), Login Code Guard (E8) and Statement Shield (E9–E10) are still **Prototype** screens.
+
+The same check also feeds the risk score on Quick Scam Check: when the customer fills in "About to pay someone?", the payment's own risk comes from their account history on the server, never from the browser.
 
 ---
 
@@ -117,6 +126,8 @@ This also downloads `ffmpeg-static`, which the deepfake scan uses to take frames
    - Run `SpellBreak/database/migrations/scrum25_triage_cases_seed.sql` to load the synthetic sample cases. It only inserts when the `Cases` table is empty.
    - Optional, for realistic demo data: run `SpellBreak/database/migrations/scrum25_analytics_demo_seed.sql`. It adds about 220 synthetic cases over the last 60 days, from 42 synthetic customers, handled by 4 synthetic triage officers, each with a full audit trail. It is safe to run again, and `scrum25_analytics_demo_remove.sql` takes it all out.
 
+   For Smart Pause: if your FSDP database was made with a `schema.sql` from **before** Smart Pause was added, run `SpellBreak/database/migrations/scrum19_smart_pause.sql` and then `SpellBreak/database/migrations/scrum19_extension_settings.sql` once. They add the `BankAccounts`, `SavedPayees` and `ExtensionSettings` tables. Both are safe to run again.
+
    For the deepfake scan: if your FSDP database was made with a `schema.sql` from **before** the deepfake scan was added, run `SpellBreak/database/migrations/scrum55_deepfake_cache.sql` once. It adds the `DeepfakeScans` table, which remembers each file's scan so the same file never uses up the free plan twice. It is safe to run again.
 
 ### 4. Create the `.env` file
@@ -149,6 +160,14 @@ npm run seed:demo
 ```
 
 This creates the two demo logins below. It is safe to run again.
+
+Then load the Smart Pause demo bank accounts:
+
+```bash
+npm run seed:pause
+```
+
+This creates Jason Tan, gives Jason and Alex a balance, saved payees and 6 months of synthetic transfers, turns their SpellBreak extension on, and adds a report about Apex Trading Pte Ltd (account 451-302-2291) from another synthetic customer. **Run it again before each demo** to reset both accounts.
 
 ### 6. Check the deepfake scan (optional)
 
@@ -186,6 +205,7 @@ Other commands:
 |---|---|
 | `npm start` | Same servers without auto-restart |
 | `npm run mobile` | The mobile demo on its own (the API must already be running on port 3000) |
+| `npm run seed:pause` | Resets the Smart Pause demo accounts (Jason and Alex) |
 | `npm run deepfake:sample` | Checks that the Sightengine deepfake scan works with the provider's sample picture (add `-- --video` for a test video) |
 | `npm run spike` | Runs the AI on the sample scam messages in `backend/spike/samples` and saves an accuracy report to `backend/spike/results` (needs an API key) |
 
@@ -196,18 +216,21 @@ If a page still looks old after an update, press **Ctrl + F5** to reload without
 1. Open http://localhost:3000/login.html and log in as the demo customer.
 2. Go to **Quick Scam Check**, keep the sample SMS and click **Check with Spellbreak**. This runs the live AI.
 3. Open the **Voice or video** tab (or go to http://localhost:3000/scam-check.html?mode=video), upload the test video from step 6 and click **Check with Spellbreak** to run the deepfake scan.
-4. Open http://localhost:4000 and follow **Deepfake boss on a video call** to see Smart Pause stop the payment.
-5. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
+4. Open http://localhost:4000, tap **Log in**, choose **Jason Tan** and enter `Demo@1234`. Tap **Pay**, choose **New payee**, enter `Lee Wei Ming`, account `027-912345-6`, amount `20000`, and tap **Transfer now**: Smart Pause stops it and says why. Tap **Verify first**, upload the test video from step 6, and tap **Check with SpellBreak**. Then **Cancel and report**: you get a real case number, and the case appears on the staff dashboard.
+5. Pay **Mum & Dad** S$500 from Jason's saved payees: it goes straight through.
+6. Log in on the phone as **Alex Lim** and pay **Apex Trading Pte Ltd** (`451-302-2291`) S$4,800: Smart Pause also says another customer reported this account.
+7. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
 
 ---
 
 ## Demo login credentials
 
-Created by `npm run seed:demo`. These are synthetic accounts for testing only.
+Created by `npm run seed:demo` and `npm run seed:pause`. These are synthetic accounts for testing only.
 
 | Role | Email | Password | Opens |
 |---|---|---|---|
-| Customer | `alex.lim@spellbreak.test` | `Demo@1234` | Home page; can run live AI checks |
+| Customer | `alex.lim@spellbreak.test` | `Demo@1234` | Home page; can run live AI checks. On the phone: S$7,950 balance |
+| Customer | `jason.tan@spellbreak.test` | `Demo@1234` | On the phone: S$30,850 balance, 6 months of everyday transfers |
 | OCBC staff | `nur.aisyah@spellbreak.test` | `Staff@1234` | Employee Triage Dashboard and Analytics |
 
 You can also make your own account on the **Register** page; new accounts are customers. To turn an account into a staff account, run in SSMS:
@@ -233,7 +256,8 @@ SpellBreak/
 │   ├── services/deepfake/  deepfake scan: Sightengine client, frame and sound extraction, scoring
 │   ├── services/riskRules.js  AI-scam rules and the final risk score with reasons
 │   ├── services/scamLibrary.js  matches each check to the closest known AI-scam type
-│   ├── scripts/            seedDemoUsers.js, deepfakeSample.js
+│   ├── services/smartPause.js   Smart Pause: compares a transfer with the account's own history
+│   ├── scripts/            seedDemoUsers.js, seedSmartPause.js, deepfakeSample.js
 │   └── spike/              AI accuracy test (samples + results)
 ├── database/
 │   ├── schema.sql          creates all tables
