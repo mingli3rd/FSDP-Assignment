@@ -8,14 +8,11 @@
 let cases = [];
 let events = null; // null = still loading the audit trail for the selected case
 let summary = { bands: { all: 0, high: 0, med: 0, low: 0 }, open: 0, highOpen: 0, amountAtStake: 0, medianTriageMinutes: null };
-let filter = "all";
+let filter = "all"; // status filter: all / new / in_review / escalated / closed
 let query = "";
 let selectedId = null;
 let busy = false;
 
-const riskBand = (r) => (r >= 80 ? "high" : r >= 50 ? "med" : "low");
-const riskLevel = (r) => ({ high: "scam", med: "signs", low: "clear" }[riskBand(r)]);
-const riskLabel = (r) => ({ high: "High", med: "Med", low: "Low" }[riskBand(r)]);
 const money = (c) => (c.amount === null ? "Account" : `S$${c.amount.toLocaleString("en-SG")}`);
 const STATUS_CLASS = { New: "info", "In review": "signs", Escalated: "scam", "Marked scam": "scam", Released: "clear" };
 
@@ -80,33 +77,46 @@ function formatMinutes(m) {
   return m < 60 ? `${m} min` : `${(m / 60).toFixed(1)} h`;
 }
 
+// Open cases first, then the most money at stake, then the newest.
+// (Account-access cases have no amount, so they come after the transfers.)
+function sortCases() {
+  cases.sort(
+    (a, b) =>
+      (a.status === "closed") - (b.status === "closed") ||
+      (b.amount === null ? -1 : b.amount) - (a.amount === null ? -1 : a.amount) ||
+      new Date(b.createdAt) - new Date(a.createdAt)
+  );
+}
+
 // ---------- Tiles, tabs and the case list ----------
 function renderKpis() {
   document.getElementById("kpiOpen").textContent = summary.open;
-  document.getElementById("kpiHigh").textContent = summary.highOpen;
-  document.getElementById("kpiAmount").textContent = `S$${summary.amountAtStake.toLocaleString("en-SG")}`;
+  document.getElementById("kpiEscalated").textContent = cases.filter((c) => c.status === "escalated").length;
+  document.getElementById("kpiAmount").textContent = `S$${Math.round(summary.amountAtStake).toLocaleString("en-SG")}`;
   document.getElementById("kpiTriage").textContent = formatMinutes(summary.medianTriageMinutes);
   document.getElementById("kpiHint").textContent = summary.bands.all
-    ? `${summary.bands.all} reported ${summary.bands.all === 1 ? "case" : "cases"}. Open cases come first, highest risk on top.`
+    ? `${summary.bands.all} reported ${summary.bands.all === 1 ? "case" : "cases"}. Open cases come first, largest amount on top.`
     : "No cases have been reported yet.";
 
-  const names = { all: "All", high: "High", med: "Medium", low: "Low" };
-  document.querySelectorAll("#riskFilter [data-risk]").forEach((tab) => {
-    tab.textContent = `${names[tab.dataset.risk]} (${summary.bands[tab.dataset.risk]})`;
+  const names = { all: "All", new: "New", in_review: "In review", escalated: "Escalated", closed: "Closed" };
+  document.querySelectorAll("#statusFilter [data-status]").forEach((tab) => {
+    const key = tab.dataset.status;
+    const count = key === "all" ? cases.length : cases.filter((c) => c.status === key).length;
+    tab.textContent = `${names[key]} (${count})`;
   });
 }
 
 function renderRows() {
   const tbody = document.getElementById("caseRows");
   const rows = cases
-    .filter((c) => filter === "all" || riskBand(c.risk) === filter)
+    .filter((c) => filter === "all" || c.status === filter)
     .filter((c) => `${c.ref} ${c.id} ${c.type} ${c.customer} ${c.looksLike}`.toLowerCase().includes(query));
 
   if (!rows.length) {
     const text = cases.length
-      ? `No cases match “${escapeHtml(query || filter)}”. Try a case number like ${escapeHtml(cases[0].ref)}.`
+      ? `No cases match “${escapeHtml(query || filter.replace("_", " "))}”. Try a case number like ${escapeHtml(cases[0].ref)}.`
       : "No cases have been reported yet. New reports from customers will show up here.";
-    tbody.innerHTML = `<tr><td colspan="5" class="empty">${text}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="empty">${text}</td></tr>`;
     return;
   }
 
@@ -115,7 +125,6 @@ function renderRows() {
       (c) => `<tr data-id="${c.id}" tabindex="0"${c.id === selectedId ? ' aria-selected="true"' : ""}>
         <td><strong>${escapeHtml(c.ref)}</strong></td>
         <td>${escapeHtml(c.type)}</td>
-        <td><span class="badge ${riskLevel(c.risk)} num">${riskLabel(c.risk)} ${c.risk}</span></td>
         <td class="right num">${money(c)}</td>
         <td><span class="badge ${STATUS_CLASS[c.statusLabel] || "neutral"} plain">${escapeHtml(c.statusLabel)}</span></td>
       </tr>`
@@ -135,16 +144,14 @@ function renderDetail() {
   }
 
   const closed = c.status === "closed";
-  const needsReason = riskBand(c.risk) === "high" && c.allowedActions.includes("release");
+  const needsReason = c.allowedActions.includes("release");
   const when = formatWhen(c.createdAt);
 
   panel.innerHTML = `
     <div class="panel-head">
       <h2>Case ${escapeHtml(c.ref)}</h2>
-      <span class="badge ${riskLevel(c.risk)} num">${riskLabel(c.risk)} ${c.risk}</span>
     </div>
-    ${meterHtml(riskLevel(c.risk))}
-    <dl class="facts" style="margin-top:18px">
+    <dl class="facts">
       <div><dt>Customer</dt><dd>${escapeHtml(c.customer)}</dd></div>
       <div><dt>Amount</dt><dd class="num">${escapeHtml(c.amountNote || money(c))}</dd></div>
       <div><dt>Looks like</dt><dd>${escapeHtml(c.looksLike)}</dd></div>
@@ -159,7 +166,7 @@ function renderDetail() {
 
     <label class="section-label" for="caseNote">Note for the audit trail</label>
     <textarea class="textarea case-note" id="caseNote" maxlength="1000" placeholder="${closed ? "Add a note to this closed case" : "What did you find, or why are you doing this?"}"></textarea>
-    <p class="hint" style="margin-top:6px">${needsReason ? "A short reason is required to release a high-risk case." : "Optional. Saved with your name and the time."}</p>
+    <p class="hint" style="margin-top:6px">${needsReason ? "Add a short reason if you release this case." : "Optional. Saved with your name and the time."}</p>
 
     <div class="detail-actions">
       ${ACTION_BUTTONS.map(
@@ -215,6 +222,7 @@ async function refreshList() {
   const data = await api("/api/employee/cases");
   cases = data.cases;
   summary = data.summary;
+  sortCases();
   renderKpis();
   renderRows();
 }
@@ -299,8 +307,8 @@ document.getElementById("caseDetail").addEventListener("click", (e) => {
     noteBox.focus();
     return;
   }
-  if (action === "release" && riskBand(c.risk) === "high" && note.length < 5) {
-    showToast("Write a short reason before releasing a high-risk case.", "error");
+  if (action === "release" && note.length < 5) {
+    showToast("Write a short reason before releasing this case.", "error");
     noteBox.focus();
     return;
   }
@@ -319,10 +327,10 @@ document.getElementById("caseRows").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.matches("tr[data-id]")) e.target.click();
 });
 
-document.querySelectorAll("#riskFilter [data-risk]").forEach((tab) =>
+document.querySelectorAll("#statusFilter [data-status]").forEach((tab) =>
   tab.addEventListener("click", () => {
-    filter = tab.dataset.risk;
-    document.querySelectorAll("#riskFilter [data-risk]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+    filter = tab.dataset.status;
+    document.querySelectorAll("#statusFilter [data-status]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
     renderRows();
   })
 );
@@ -344,7 +352,7 @@ function renderLoadError(error) {
   else if (error.status === 403) message = "This page is for OCBC staff accounts only.";
   else if (error.status === undefined) message = "Couldn't reach the server. Check that it is running, then reload this page.";
 
-  document.getElementById("caseRows").innerHTML = `<tr><td colspan="5" class="empty">${message}</td></tr>`;
+  document.getElementById("caseRows").innerHTML = `<tr><td colspan="4" class="empty">${message}</td></tr>`;
   document.getElementById("caseDetail").innerHTML = `<div class="panel-head"><h2>No cases to show</h2></div>`;
   document.getElementById("kpiHint").textContent = "";
 }
@@ -352,7 +360,10 @@ function renderLoadError(error) {
 async function init() {
   try {
     await refreshList();
-    if (cases.length) selectCase(cases[0].id);
+    // employee-dashboard.html?case=12 opens that case (used by the Analytics page)
+    const wanted = Number(new URLSearchParams(window.location.search).get("case"));
+    if (wanted && byId(wanted)) selectCase(wanted);
+    else if (cases.length) selectCase(cases[0].id);
     else renderDetail();
   } catch (error) {
     renderLoadError(error);

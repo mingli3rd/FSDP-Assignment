@@ -47,3 +47,19 @@ function safeActionIcon(text) {
   const hit = SAFE_ACTION_ICONS.find(([re]) => re.test(text));
   return hit ? hit[1] : "check";
 }
+
+// SCRUM-28: which known AI scam this looks like (from the scam library), with its usual tricks.
+// Ticked tricks were found in what the customer sent.
+function matchHtml(match) {
+  if (!match) return "";
+  const lead = match.strength === "close" ? "Looks like" : "Might be";
+  const tricks = (match.usual_tricks || [])
+    .map((t) => `<li class="${t.found ? "found" : ""}">${t.found ? icon("check") : ""}<span>${escapeHtml(t.name)}</span></li>`)
+    .join("");
+  const nFound = (match.usual_tricks || []).filter((t) => t.found).length;
+  return `<div class="match-card">
+    <p class="match-head">${lead} a known scam: <strong>${escapeHtml(match.name)}</strong></p>
+    <p class="match-text">${escapeHtml(match.explanation)}</p>
+    ${tricks ? `<p class="match-sub">Its usual tricks${nFound ? ` (ticked: ${nFound} found here)` : ""}</p><ul class="match-tricks">${tricks}</ul>` : ""}
+  </div>`;
+}

@@ -114,4 +114,24 @@ CREATE TABLE CaseEvents (
     details        NVARCHAR(MAX) NULL,          -- JSON: {"action":"release","from":"new","to":"closed","note":"..."}
     created_at     DATETIME2 NOT NULL DEFAULT SYSDATETIME()
 );
+
+-- SCRUM-55: deepfake scan results, cached by file hash (only scores, never the media)
+CREATE TABLE DeepfakeScans (
+    file_hash   CHAR(64)      NOT NULL PRIMARY KEY,   -- sha256 of the uploaded file
+    provider    VARCHAR(30)   NOT NULL,               -- e.g. 'sightengine'
+    result      NVARCHAR(MAX) NOT NULL,               -- JSON: scores per frame, video / image score and level
+    created_at  DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
 GO
+
+-- SCRUM-28: Known AI-scam library. The rows are loaded by migrations/scrum28_scam_library.sql
+CREATE TABLE ScamTypes (
+    code          VARCHAR(40)   NOT NULL PRIMARY KEY,   -- same names as SCAM_TYPES in services/ai/scamSchema.js
+    name          NVARCHAR(100) NOT NULL,
+    explanation   NVARCHAR(400) NOT NULL,
+    channels      VARCHAR(100)  NOT NULL,               -- e.g. 'video_call,voice_call,message'
+    who_words     NVARCHAR(MAX) NOT NULL,               -- JSON array of strings
+    usual_tricks  NVARCHAR(MAX) NOT NULL,               -- JSON array of { name, words }
+    sort_order    INT           NOT NULL DEFAULT 0,
+    updated_at    DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);

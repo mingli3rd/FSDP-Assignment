@@ -19,6 +19,7 @@ const SCAM_TYPES = [
   "ai_generated_image",   // fake screenshot, receipt, ID or product photo made by AI
   "ecommerce_scam",       // fake seller, pay first, never delivers
   "job_scam",             // pay to work / top-up tasks
+  "fake_friend_code",     // a "friend" (hacked account or cloned voice) asks for a code you just got
   "other",
   "none",                 // only with level "no_common_signs"
 ];

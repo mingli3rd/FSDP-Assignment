@@ -17,8 +17,15 @@ const checkController = require("./controllers/checkController");
 const { validateCheck } = require("./middlewares/checkValidation");
 const { uploadCheckImage } = require("./middlewares/uploadImage");
 
+// --- Deepfake video / voice check (SCRUM-35, SCRUM-55) ---
+const { validateMediaCheck } = require("./middlewares/checkValidation");
+const { uploadCheckMedia } = require("./middlewares/uploadMedia");
+
 // --- Cases (one-tap report + Employee Triage Dashboard: SCRUM-25, 26, 27) ---
 const caseController = require("./controllers/caseController");
+
+// SCRUM-28: known AI-scam library
+const scamTypeController = require("./controllers/scamTypeController");
 const { validateCreateCase, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
 
 const app = express();
@@ -51,8 +58,13 @@ app.get("/api/auth/me", verifyToken, authController.getCurrentUser);
 // Logged-in customers only. uploadCheckImage runs first to read the multipart form
 // (text fields + optional image), then validation, then the AI check.
 app.post("/api/checks", verifyToken, requireCustomer, uploadCheckImage, validateCheck, checkController.createCheck);
+// SCRUM-35: video call or voice note -> frames + transcript -> deepfake scan + AI check
+app.post("/api/checks/media", verifyToken, requireCustomer, uploadCheckMedia, validateMediaCheck, checkController.createMediaCheck);
 app.get("/api/checks/mine", verifyToken, requireCustomer, checkController.getMyChecks);
 app.get("/api/checks/:id", verifyToken, requireCustomer, checkController.getCheck);
+
+// SCRUM-28: the known AI-scam library that every check is matched against
+app.get("/api/scam-types", scamTypeController.getScamTypes);
 
 // ===================== CASE ROUTES (customer) =====================
 // SCRUM-26 one-tap report: saves a case for OCBC staff to triage

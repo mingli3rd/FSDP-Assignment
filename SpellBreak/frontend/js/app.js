@@ -93,7 +93,6 @@ const ICONS = {
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3Z"/>',
-  play: '<path d="M8 5v14l11-7Z"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
@@ -103,6 +102,7 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  chart: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>',
   pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7v-3M17 21v-3"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>',
@@ -127,11 +127,14 @@ const CUSTOMER_NAV = [
   { id: "extension", label: "Extension", href: "extension.html", icon: "extension" },
 ];
 
+// Staff only see the staff pages. Customer pages send staff back here (see fillUserChip).
 const STAFF_NAV = [
   { group: "Triage" },
   { id: "triage", label: "Reported cases", href: "employee-dashboard.html", icon: "report" },
-  { id: "customer-view", label: "Customer view", href: "index.html", icon: "users" },
+  { group: "Insights" },
+  { id: "analytics", label: "Analytics", href: "analytics.html", icon: "chart" },
 ];
+const STAFF_HOME = "employee-dashboard.html";
 
 function renderShell() {
   const body = document.body;
@@ -187,6 +190,13 @@ async function fillUserChip() {
   const chip = document.getElementById("userChip");
   if (!chip || typeof getCurrentUser !== "function") return;
   const user = await getCurrentUser();
+
+  // Staff accounts work only in the staff portal: a customer page sends them back to it
+  if (user && user.role === "employee" && document.body.dataset.shell !== "staff") {
+    window.location.replace(STAFF_HOME);
+    return;
+  }
+
   if (user) {
     const initials = user.name.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
     chip.innerHTML = `

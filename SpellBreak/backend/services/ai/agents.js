@@ -8,10 +8,12 @@
 //                 the voice/video route comes in SCRUM-35)
 //   combineFindings -> merges everything into ONE result:
 //                 Likely scam / Some scam signs / No common scam signs (never "Safe")
+//   riskRules.applyRules (SCRUM-56) -> rules a deepfake can't get around + the final 0-100 score
 
 const ai = require("./openaiClient");
 const prompts = require("./prompts");
 const { maskPersonalData, wrapUntrusted } = require("./privacy");
+const riskRules = require("../riskRules");
 
 const LEVEL_RANK = { no_common_signs: 0, some_signs: 1, likely_scam: 2 };
 
@@ -54,25 +56,17 @@ const unique = (items, key = (x) => x.toLowerCase()) => {
  * Merges the agents' findings into one result in the same fixed format.
  * The most serious level wins: if the text looks fine but the image is a fake bank alert,
  * the customer must still be warned.
- *
- * extras is where later tickets plug in:
- *   extras.deepfakeScore (SCRUM-55): 0-1 likelihood from the deepfake scan service
+ * (The deepfake score is now handled by riskRules.applyRules, SCRUM-56.)
  */
-function combineFindings(findings, extras = {}) {
+function combineFindings(findings) {
   const results = findings.map((f) => f.result);
   const ranked = [...results].sort(
     (a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.confidence - a.confidence
   );
   const top = ranked[0];
 
-  let level = top.level;
-  let confidence = top.confidence;
-
-  // Hook for SCRUM-55: a strong deepfake score raises the level by one step
-  if (typeof extras.deepfakeScore === "number" && extras.deepfakeScore >= 0.7 && level !== "likely_scam") {
-    level = level === "no_common_signs" ? "some_signs" : "likely_scam";
-    confidence = Math.max(confidence, extras.deepfakeScore);
-  }
+  const level = top.level;
+  const confidence = top.confidence;
 
   const firstNonEmpty = (field) => (ranked.find((r) => r[field]) || {})[field] || "";
   const scamTypeSource = ranked.find((r) => !["none", "other"].includes(r.scam_type)) || top;
@@ -102,8 +96,11 @@ function combineFindings(findings, extras = {}) {
 // ---------- Orchestrator ----------
 
 /**
- * input: { text?, source?, note?, images?: [{ buffer, mimetype } | { path }], audioPath? }
+ * input: { text?, source?, note?, images?: [{ buffer, mimetype } | { path }], audioPath?,
+ *          payment?: { payee_name, payee_account, amount, transaction_risk },  (SCRUM-56 payee match)
+ *          extras?: { deepfakeScore } }                                       (SCRUM-55)
  * returns { final, findings, maskedText, maskedNote, privacy: { cards, nric, otp } }
+ *   final.risk = { score 0-100, content_score, transaction_risk, rules, reasons }
  */
 async function analyze(input) {
   const maskedText = maskPersonalData(input.text);
@@ -124,7 +121,16 @@ async function analyze(input) {
   }
 
   const findings = await Promise.all(jobs); // agents run at the same time
-  const final = combineFindings(findings, input.extras);
+  const combined = combineFindings(findings);
+
+  // SCRUM-56: rules on top of the AI. They only see masked text, like the AI does:
+  // the message, the note, and what was said in a voice note or video (already masked by the voice agent).
+  const transcripts = findings.map((f) => f.transcript).filter(Boolean);
+  const final = riskRules.applyRules(combined, {
+    text: [maskedText.text, maskedNote.text, ...transcripts].filter(Boolean).join("\n"),
+    payment: input.payment || null,
+    deepfakeScore: input.extras && input.extras.deepfakeScore,
+  });
 
   return { final, findings, maskedText: maskedText.text, maskedNote: maskedNote.text, privacy };
 }
