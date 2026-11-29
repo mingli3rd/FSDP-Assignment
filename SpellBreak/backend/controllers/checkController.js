@@ -6,6 +6,7 @@ const agents = require("../services/ai/agents");
 const { AiNotConfiguredError } = require("../services/ai/openaiClient");
 const checkModel = require("../models/checkModel");
 const riskRules = require("../services/riskRules");
+const scamLibrary = require("../services/scamLibrary");
 const media = require("../services/deepfake/frames");
 const { detectDeepfake } = require("../services/deepfake/detect");
 
@@ -43,6 +44,13 @@ async function createCheck(req, res) {
     }
     return res.status(502).json({ error: "The AI check failed. Please try again in a moment." });
   }
+
+  // SCRUM-28: which known AI scam this looks like. Only masked text is used.
+  await scamLibrary.attachMatch(analysis.final, {
+    texts: [analysis.maskedText, analysis.maskedNote].filter(Boolean),
+    source,
+    mediaType: mode,
+  });
 
   // Save the check. If saving fails, still give the customer their result.
   let checkId = null;
@@ -141,6 +149,13 @@ async function createMediaCheck(req, res) {
       : riskRules.applyRules(NOTHING_SAID, { text: "", payment, deepfakeScore: deepfake.videoScore });
     const voice = analysis ? analysis.findings.find((f) => f.agent === "voice") : null;
     const transcript = voice ? voice.transcript : ""; // already masked by the voice agent
+
+    // SCRUM-28: which known AI scam this looks like (masked text and transcript only)
+    await scamLibrary.attachMatch(final, {
+      texts: [analysis ? analysis.maskedText : null, transcript].filter(Boolean),
+      source,
+      mediaType: info.hasVideo ? "video" : "audio",
+    });
 
     // 5. Save: masked transcript and scores only, never the video or audio
     let checkId = null;

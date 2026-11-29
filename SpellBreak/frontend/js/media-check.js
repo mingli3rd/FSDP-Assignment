@@ -44,19 +44,6 @@ const SCAN_WORDS = {
   couldnt_check: { text: "Couldn't check", cls: "neutral" },
 };
 
-const SCAM_TYPE_LABELS = {
-  voice_clone_family: "Cloned voice of a family member",
-  voice_clone_bank: "AI voice pretending to be a bank",
-  deepfake_executive: "Deepfake boss or manager",
-  deepfake_government: "Deepfake police or government officer",
-  deepfake_investment: "Deepfake investment pitch",
-  ai_phishing_message: "AI-written scam message",
-  ai_generated_image: "AI-made picture",
-  ecommerce_scam: "Online shopping scam",
-  job_scam: "Job scam",
-  other: "Scam call or video",
-};
-
 function formatTime(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -72,14 +59,16 @@ function realScanHtml(data, tip) {
   const levelKey = { likely_scam: "scam", some_signs: "signs", no_common_signs: "clear" }[final.level];
   const level = LEVELS[levelKey];
   const isVideo = (scan.frames || []).length > 0;
-  // A face scan with AI signs names the deepfake, even if the words alone looked like another scam type
+  // The subtitle names the known scam it matched (SCRUM-28). A face scan with AI signs names the
+  // deepfake, even if the words alone matched a scam type that isn't about faces or voices.
   const faceFlagged = isVideo && (scan.videoLevel === "high" || scan.videoLevel === "medium");
+  const matchName = final.match ? final.match.name : "";
   const subtitle =
     levelKey === "clear"
       ? isVideo ? "Video checked" : "Voice note checked"
       : faceFlagged && !/^(deepfake|voice_clone)/.test(final.scam_type || "")
         ? "Possible deepfake video call"
-        : SCAM_TYPE_LABELS[final.scam_type] || "Scam call or video";
+        : matchName || "Scam call or video";
 
   // What each check found (no percentages shown to customers, only words and a bar)
   const row = (name, iconName, levelName, score, extra = "") => {
@@ -132,6 +121,7 @@ function realScanHtml(data, tip) {
         <div><div class="v-title">${level.label}</div><div class="v-sub">${escapeHtml(subtitle)}</div></div>
       </div>
       ${meterHtml(level.key)}
+      ${matchHtml(final.match)}
 
       ${reasons.length ? `<p class="section-label">${levelKey === "clear" ? "What SpellBreak checked" : "Why SpellBreak flagged this"}</p>
         <ul class="why ${level.key}">${reasons.map((x) => `<li>${icon(levelKey === "clear" ? "check" : "alert")}<span>${escapeHtml(x)}</span></li>`).join("")}</ul>` : ""}

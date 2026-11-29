@@ -743,6 +743,20 @@ mark.flag {
 .why.scam svg { color: var(--scam); } .why.signs svg { color: var(--signs); } .why.clear svg { color: var(--clear); }
 @media (max-width: 640px) { .pay-grid { grid-template-columns: minmax(0, 1fr); } }
 
+/* ---------- SCRUM-28: the known scam it looks like ---------- */
+.match-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.match-head { margin: 0; font-size: 0.95rem; color: var(--ink-2); }
+.match-head strong { color: var(--ink); }
+.match-text { margin: 6px 0 0; font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); }
+.match-sub { margin: 12px 0 6px; font-size: 0.8rem; font-weight: 700; color: var(--ink-3); }
+.match-tricks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.match-tricks li {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--r-pill);
+  border: 1px dashed var(--line-strong); font-size: 0.82rem; color: var(--ink-3);
+}
+.match-tricks li.found { border: 1px solid var(--ink); color: var(--ink); font-weight: 600; }
+.match-tricks li svg { width: 14px; height: 14px; }
+
 /* ---------- Voice or video tab: the deepfake scan ---------- */
 .textarea-short { min-height: 104px; }
 

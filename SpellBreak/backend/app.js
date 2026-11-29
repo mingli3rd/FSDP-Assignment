@@ -23,6 +23,9 @@ const { uploadCheckMedia } = require("./middlewares/uploadMedia");
 
 // --- Cases (one-tap report + Employee Triage Dashboard: SCRUM-25, 26, 27) ---
 const caseController = require("./controllers/caseController");
+
+// SCRUM-28: known AI-scam library
+const scamTypeController = require("./controllers/scamTypeController");
 const { validateCreateCase, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
 
 const app = express();
@@ -59,6 +62,9 @@ app.post("/api/checks", verifyToken, requireCustomer, uploadCheckImage, validate
 app.post("/api/checks/media", verifyToken, requireCustomer, uploadCheckMedia, validateMediaCheck, checkController.createMediaCheck);
 app.get("/api/checks/mine", verifyToken, requireCustomer, checkController.getMyChecks);
 app.get("/api/checks/:id", verifyToken, requireCustomer, checkController.getCheck);
+
+// SCRUM-28: the known AI-scam library that every check is matched against
+app.get("/api/scam-types", scamTypeController.getScamTypes);
 
 // ===================== CASE ROUTES (customer) =====================
 // SCRUM-26 one-tap report: saves a case for OCBC staff to triage

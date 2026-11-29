@@ -19,6 +19,7 @@ Status: **Live** = runs on the backend and database. **Prototype** = working scr
 | Register and log in | Customer and staff accounts, JWT in an HTTP-only cookie, passwords hashed with bcrypt | Live |
 | Quick Scam Check: text, link or screenshot | A multi-agent AI (text agent + image agent) checks the content and returns one of three results: **Likely scam**, **Some scam signs** or **No common scam signs** (never "Safe"), with the tricks it found, AI signs and safe next steps. Red flags are underlined in the message. | Live (when logged in as a customer) |
 | Privacy protection | Card numbers, NRIC/FIN numbers and OTPs are masked **before** anything is sent to the AI. Content is wrapped so instructions hidden inside a scam can't take over the AI. Only masked text is saved; uploaded images are not stored. | Live |
+| Known AI-scam library | 10 common AI-scam types (cloned family voice, deepfake boss, fake police officer on a video call, deepfake investment pitch, fake friend asking for a code, and more) stored in the `ScamTypes` table, each with a one-line explanation and its usual tricks. Every check is matched to the closest type, and the result shows which of its usual tricks were found (`GET /api/scam-types` lists the library). | Live |
 | Check history | Every check is saved to the `ContentChecks` table (`GET /api/checks/mine`) | Live |
 | Quick Scam Check: voice or video | Upload a video call or voice note (up to 25 MB and 2 minutes). SpellBreak takes 6 frames and checks each one for face swaps and AI-made pictures with **Sightengine**, writes down what was said (Whisper) and checks it for scam tricks, then shows the result with the frames it checked and the reasons. Each file is scanned once and the answer is cached. The recording is deleted straight after the check. | Live (when logged in as a customer) |
 | Call Context Check | 4 quick taps about a suspicious call, matched against known AI-scam patterns | Prototype |
@@ -106,7 +107,9 @@ This also downloads `ffmpeg-static`, which the deepfake scan uses to take frames
 
 4. **Create the tables.** Open and run `SpellBreak/database/schema.sql`, then `SpellBreak/database/seed.sql`.
 
-   A fresh setup needs nothing else. If your FSDP database was made with an **older** `schema.sql` (before the AI check was added), also run `SpellBreak/database/migrations/scrum17_content_checks.sql` once. It adds the columns the AI check saves to.
+   Then run `SpellBreak/database/migrations/scrum28_scam_library.sql`. **Every setup needs this, new or old.** It creates the `ScamTypes` table if it's missing and loads the known AI-scam library. It is safe to run again, and running it again also loads any library changes.
+
+   If your FSDP database was made with an **older** `schema.sql` (before the AI check was added), also run `SpellBreak/database/migrations/scrum17_content_checks.sql` once. It adds the columns the AI check saves to.
 
    For the Employee Triage Dashboard:
 
@@ -229,6 +232,7 @@ SpellBreak/
 │   ├── services/ai/        multi-agent AI: agents, prompts, privacy masking, result format
 │   ├── services/deepfake/  deepfake scan: Sightengine client, frame and sound extraction, scoring
 │   ├── services/riskRules.js  AI-scam rules and the final risk score with reasons
+│   ├── services/scamLibrary.js  matches each check to the closest known AI-scam type
 │   ├── scripts/            seedDemoUsers.js, deepfakeSample.js
 │   └── spike/              AI accuracy test (samples + results)
 ├── database/

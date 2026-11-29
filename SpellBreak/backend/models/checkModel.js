@@ -29,6 +29,8 @@ async function createCheck({ userId, mediaType, source, maskedText, result, deep
         ai_indicators: result.ai_indicators,
         risk_rules: result.risk ? result.risk.rules : [],
         risk_reasons: result.risk ? result.risk.reasons : [],
+        // SCRUM-28: the known scam type it was matched to
+        matched_type: result.match ? { code: result.match.code, strength: result.match.strength } : null,
         // SCRUM-55: deepfake scores only (never the media)
         deepfake: deepfake
           ? { provider: deepfake.provider, videoScore: deepfake.videoScore, videoLevel: deepfake.videoLevel, imageScore: deepfake.imageScore }
@@ -78,6 +80,7 @@ function rowToCheck(row) {
       scam_type: row.scam_type,
       ai_indicators: signals.ai_indicators || {},
       safe_actions: explanation.safe_actions || [],
+      matched_type: signals.matched_type || null,
       risk: {
         score: row.ai_score === null ? null : Number(row.ai_score),
         rules: signals.risk_rules || [],

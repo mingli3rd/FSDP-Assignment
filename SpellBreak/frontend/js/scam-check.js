@@ -265,6 +265,7 @@ function fromApi(final) {
       .join(" ") || null,
     safe_actions: final.safe_actions,
     reasons: final.risk ? final.risk.reasons : [], // SCRUM-56: why SpellBreak decided this
+    match: final.match || null, // SCRUM-28: the closest known scam type
   };
 }
 
@@ -380,6 +381,7 @@ function renderResult(r, demoReason) {
     <div class="result-main">
       ${verdictHtml(level.key, r.confidence)}
       ${meterHtml(level.key)}
+      ${matchHtml(r.match)}
       ${why}
       ${tricks}
       ${aiSigns}

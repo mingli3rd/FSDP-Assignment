@@ -123,3 +123,15 @@ CREATE TABLE DeepfakeScans (
     created_at  DATETIME2     NOT NULL DEFAULT SYSDATETIME()
 );
 GO
+
+-- SCRUM-28: Known AI-scam library. The rows are loaded by migrations/scrum28_scam_library.sql
+CREATE TABLE ScamTypes (
+    code          VARCHAR(40)   NOT NULL PRIMARY KEY,   -- same names as SCAM_TYPES in services/ai/scamSchema.js
+    name          NVARCHAR(100) NOT NULL,
+    explanation   NVARCHAR(400) NOT NULL,
+    channels      VARCHAR(100)  NOT NULL,               -- e.g. 'video_call,voice_call,message'
+    who_words     NVARCHAR(MAX) NOT NULL,               -- JSON array of strings
+    usual_tricks  NVARCHAR(MAX) NOT NULL,               -- JSON array of { name, words }
+    sort_order    INT           NOT NULL DEFAULT 0,
+    updated_at    DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
