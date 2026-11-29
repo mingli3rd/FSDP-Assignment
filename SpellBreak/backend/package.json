@@ -11,6 +11,7 @@
     "spike": "node spike/runSpike.js",
     "mobile": "node --watch mobile-server.js",
     "seed:demo": "node scripts/seedDemoUsers.js",
+    "seed:pause": "node scripts/seedSmartPause.js",
     "deepfake:sample": "node scripts/deepfakeSample.js"
   },
   "keywords": [],

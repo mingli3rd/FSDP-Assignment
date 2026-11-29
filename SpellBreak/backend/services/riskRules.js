@@ -161,7 +161,7 @@ function deepfakeRule(deepfakeScore) {
  * Applies the rules to the combined AI result and works out the final score.
  *
  * @param {object} ai       combined AI result (services/ai/agents.combineFindings)
- * @param {object} context  { text, payment: { payee_name, payee_account, amount, transaction_risk }, deepfakeScore }
+ * @param {object} context  { text, payment: { payee_name, payee_account, amount, transaction_risk, transaction_reasons }, deepfakeScore }
  * @returns the AI result with level, scam_type and safe_actions updated, plus
  *          risk: { score, content_score, transaction_risk, rules, reasons }
  */
@@ -207,7 +207,10 @@ function applyRules(ai, context = {}) {
         : "The AI check found no common scam signs."
   );
   fired.forEach((r) => reasons.push(r.reason));
-  if (transactionRisk !== null && transactionRisk > content) {
+  // SCRUM-19: what looks unusual about the payment itself, from the account's own history
+  const smartPauseReasons = transactionRisk !== null ? (payment.transaction_reasons || []).filter(Boolean) : [];
+  if (smartPauseReasons.length) smartPauseReasons.forEach((r) => reasons.push(`Smart Pause: ${r}.`));
+  else if (transactionRisk !== null && transactionRisk > content) {
     reasons.push("The payment itself looks unusual for this account (Smart Pause).");
   }
 

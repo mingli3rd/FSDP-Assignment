@@ -7,6 +7,7 @@ const { AiNotConfiguredError } = require("../services/ai/openaiClient");
 const checkModel = require("../models/checkModel");
 const riskRules = require("../services/riskRules");
 const scamLibrary = require("../services/scamLibrary");
+const smartPause = require("../services/smartPause");
 const media = require("../services/deepfake/frames");
 const { detectDeepfake } = require("../services/deepfake/detect");
 
@@ -24,6 +25,21 @@ function paymentFrom(body) {
   };
 }
 
+// SCRUM-19: the payment's own risk, from the customer's account history on the server.
+// Anything the browser sends as a "risk" is ignored. If the customer has no demo bank account,
+// or the account can't be read, the check simply goes on without a transaction risk.
+async function withTransactionRisk(userId, payment) {
+  if (!payment || !payment.amount || !payment.payee_account) return payment;
+  try {
+    const { assessment, account } = await smartPause.assessForUser(userId, payment);
+    if (!account) return payment;
+    return { ...payment, transaction_risk: assessment.score, transaction_reasons: assessment.reasons };
+  } catch (error) {
+    console.error("Smart Pause check error:", error.message);
+    return payment;
+  }
+}
+
 // POST /api/checks - run the AI check on a message/link or an image, save it, return the result
 async function createCheck(req, res) {
   const { mode, source, text } = req.body;
@@ -35,7 +51,7 @@ async function createCheck(req, res) {
       note: mode === "image" ? text : null, // optional note sent with an image
       source,
       images: mode === "image" ? [{ buffer: req.file.buffer, mimetype: req.file.mimetype }] : [],
-      payment: paymentFrom(req.body),
+      payment: await withTransactionRisk(req.user.id, paymentFrom(req.body)),
     });
   } catch (error) {
     console.error("AI check error:", error);
@@ -130,7 +146,7 @@ async function createMediaCheck(req, res) {
     const deepfake = await detectDeepfake({ frames, audioPath, fileHash });
 
     // 4. AI check of what was said, with the deepfake score and the payee going into the rules (SCRUM-56)
-    const payment = paymentFrom(req.body);
+    const payment = await withTransactionRisk(req.user.id, paymentFrom(req.body));
     let analysis = null;
     let aiNote = "";
     if (audioPath || noteText) {

@@ -160,3 +160,17 @@ describe("Output for the Risk Explainer", () => {
     expect(rules.levelFromScore(49)).toBe("no_common_signs");
   });
 });
+
+// SCRUM-19: the Smart Pause reasons appear when the payment itself raised the score
+describe("transaction risk from Smart Pause", () => {
+  const { applyRules } = require("../../services/riskRules");
+  const ai = { level: "no_common_signs", confidence: 0.8, claimed_identity: "", requested_action: "", tricks: [], extracted: { links: [], phone_numbers: [], bank_accounts: [] }, scam_type: "none", ai_indicators: { public_figure_endorsement: false, claims_known_person: false, personal_details_used: false, ai_generated_signs: [] }, safe_actions: [] };
+
+  test("uses the Smart Pause reasons and score", () => {
+    const r = applyRules(ai, { text: "Hi, please pay the invoice", payment: { payee_name: "Lee Wei Ming", payee_account: "027-912345-6", amount: 20000, transaction_risk: 80, transaction_reasons: ["You have never sent money to Lee Wei Ming before", "It is 65% of your available balance"] } });
+    expect(r.risk.score).toBe(80);
+    expect(r.risk.transaction_risk).toBe(80);
+    expect(r.level).toBe("likely_scam");
+    expect(r.risk.reasons).toContain("Smart Pause: You have never sent money to Lee Wei Ming before.");
+  });
+});
