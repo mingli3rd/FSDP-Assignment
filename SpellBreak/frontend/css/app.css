@@ -943,6 +943,10 @@ mark.flag {
 .signal { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); font-weight: 600; cursor: pointer; }
 .signal:hover { background: var(--paper); }
 .signal input { width: 18px; height: 18px; accent-color: var(--red); }
+ul.signal-list { list-style: none; padding: 0; }
+li.signal { cursor: default; }
+li.signal::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
+li.signal:hover { background: none; }
 .signal .badge { margin-left: auto; }
 
 .conn-list { margin-top: 12px; }

@@ -1,13 +1,14 @@
-// SpellBreak extension: mobile banking demo (wireframe screens E1-E10).
-// A tiny router swaps screens inside the phone. All data is synthetic.
+// SpellBreak inside a mobile banking app (screens E1-E10).
+// A tiny router swaps screens inside the phone. All people, accounts and money are synthetic.
 //
 // Flows:
-//   Transfer:   a deepfake "boss" on a video call asks for an urgent payment:
-//               transfer (E2) -> Smart Pause sheet (E3) -> verify (E4: the call recording) -> deepfake scan (E5)
-//   QR payment: scan (E6) -> purpose sheet -> qr-mismatch (E7)
-//   Login:      onetoken (E8)
-//   Statements: statements (E9) -> purpose sheet -> statement-stop (E10)
-//   Setup:      security (E1)
+//   Transfer:   transfer (E2) -> Smart Pause sheet (E3) -> verify (E4: check what they sent) -> result (E5)
+//               Real: the account, the Smart Pause check (POST /api/transfers, SCRUM-19), the checks
+//               (POST /api/checks and /api/checks/media) and the report (POST /api/cases).
+//   QR payment: scan (E6) -> purpose sheet -> qr-mismatch (E7)          (prototype screens)
+//   Login:      onetoken (E8)                                           (prototype screen)
+//   Statements: statements (E9) -> purpose sheet -> statement-stop (E10) (prototype screens)
+//   Setup:      security (E1), saved to the customer's account (GET/PUT /api/settings)
 
 // ---------- Helpers ----------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -71,7 +72,9 @@ function toast(message) {
   toast.t = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-// ---------- State (remembered in this browser) ----------
+// ---------- Extension settings ----------
+// Logged in: saved to the customer's account (GET/PUT /api/settings), so the Smart Pause check on the
+// server and the platform's Extension page use the same settings. Logged out: kept in this browser.
 const DEFAULT_STATE = {
   on: false,
   features: { pause: true, spellbreak: true, qr: true, login: true, statement: true },
@@ -87,21 +90,83 @@ function load() {
 }
 function save() {
   try { localStorage.setItem("sb_mobile", JSON.stringify(state)); } catch (e) { /* storage blocked */ }
+  if (bank.user && bank.user.role === "customer") {
+    api("/settings", { method: "PUT", body: { extension_on: state.on, features: state.features } }).then((r) => {
+      if (!r.ok) toast(r.data.error || "Couldn’t save your settings.");
+    });
+  }
 }
 const active = (f) => state.on && state.features[f];
+
+// ---------- Account (SCRUM-19): the logged-in customer's simulated bank account ----------
+// /api requests go to the SpellBreak API through mobile-server.js, with the login cookie.
+async function api(path, options = {}) {
+  try {
+    const response = await fetch(`/api${path}`, {
+      credentials: "include",
+      ...options,
+      headers: options.body ? { "Content-Type": "application/json" } : undefined,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data };
+  } catch (error) {
+    return { ok: false, status: 0, data: { error: "Couldn’t reach SpellBreak. Is the server running (npm run dev)?" } };
+  }
+}
+
+const bank = { user: null, account: null, error: "", loaded: false };
+let pending = null;    // the transfer waiting on the Smart Pause sheet: { id, payee_name, payee_account, amount, isNew, reasons }
+let lastSent = null;   // { payee_name, amount, paused } for the "Payment sent" screen
+let lastCheck = null;  // the latest check from Verify first: { kind, data } (the API reply)
+let lastReport = null; // { ref, transferCancelled } for the "Reported" screen
+
+async function loadAccount() {
+  const me = await api("/auth/me");
+  bank.user = me.ok ? me.data : null;
+  bank.account = null;
+  bank.error = "";
+  if (bank.user && bank.user.role === "customer") {
+    const [acc, settings] = await Promise.all([api("/account"), api("/settings")]);
+    if (acc.ok) bank.account = acc.data;
+    else bank.error = acc.data.error || "Couldn’t load your account.";
+    if (settings.ok) {
+      state.on = settings.data.extension_on;
+      Object.keys(state.features).forEach((k) => (state.features[k] = Boolean(settings.data.features[k])));
+    }
+  } else if (bank.user) {
+    bank.error = "Staff accounts don’t have a bank account. Log in as a customer.";
+  } else if (me.status === 0) {
+    bank.error = me.data.error;
+  }
+  bank.loaded = true;
+}
+
+const firstName = () => (bank.user ? bank.user.name.split(" ")[0] : "");
+const sgd = (n) => `S$${Number(n).toLocaleString("en-SG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const dayLabel = (iso) => new Date(iso).toLocaleDateString("en-SG", { day: "numeric", month: "short" });
+
+// Shown instead of account details when nobody is logged in
+function loginPrompt(text) {
+  return `<div class="card login-prompt">${ollie()}<div class="grow"><strong>Log in to your bank account</strong>
+    <p>${escapeHtml(text || bank.error || "Log in to see your balance and make transfers.")}</p>
+    <button type="button" class="btn btn-primary" data-go="login">Log in</button></div></div>`;
+}
 
 // ---------- Screens ----------
 // Each screen: { title, back, tab, code (wireframe id), render() -> html, mount(view) }
 const SCREENS = {
   home: {
-    title: "Good morning, Alex",
+    title: () => (bank.user ? `Good morning, ${firstName()}` : "Good morning"),
     tab: "home",
     render: () => `
-      <div class="account-card">
-        <div class="label">360 Account</div>
-        <div class="balance num">S$7,950.12</div>
-        <div class="acct num">601-234567-001</div>
-      </div>
+      ${bank.account
+        ? `<div class="account-card">
+            <div class="label">${escapeHtml(bank.account.account_name)}</div>
+            <div class="balance num">${sgd(bank.account.balance)}</div>
+            <div class="acct">${escapeHtml(bank.user.name)}</div>
+          </div>`
+        : loginPrompt()}
       <div class="quick">
         <button type="button" data-go="transfer"><span class="q-icon">${icon("send")}</span>Transfer</button>
         <button type="button" data-go="scan"><span class="q-icon">${icon("qr")}</span>Scan & pay</button>
@@ -109,14 +174,67 @@ const SCREENS = {
         <button type="button" data-go="statements"><span class="q-icon">${icon("doc")}</span>Statements</button>
       </div>
       ${state.on
-        ? `<button type="button" class="promo" data-go="security">${ollie()}<span><strong>Ollie is protecting you</strong><span>5 scam checks are on. Tap to change them.</span></span></button>`
+        ? `<button type="button" class="promo" data-go="security">${ollie()}<span><strong>Ollie is protecting you</strong><span>${Object.values(state.features).filter(Boolean).length} scam checks are on. Tap to change them.</span></span></button>`
         : `<button type="button" class="promo" data-go="security">${ollie()}<span><strong>Turn on scam protection</strong><span>Ollie pauses unusual payments so you can check first.</span></span></button>`}
-      <p class="section-title">Recent transactions</p>
-      <div class="card">
-        <div class="row"><div class="grow"><div class="title">NTUC FairPrice</div><div class="meta">Yesterday</div></div><span class="num">-S$42.80</span></div>
-        <div class="row"><div class="grow"><div class="title">Salary, Acme Pte Ltd</div><div class="meta">1 Nov</div></div><span class="num" style="color:var(--clear)">+S$5,200.00</span></div>
-        <div class="row"><div class="grow"><div class="title">SP Group bill</div><div class="meta">29 Oct</div></div><span class="num">-S$118.35</span></div>
-      </div>`,
+      ${bank.account
+        ? `<p class="section-title">Recent transfers</p>
+           <div class="card">${bank.account.recent.length
+             ? bank.account.recent.map((t) => `
+               <div class="row"><div class="grow"><div class="title">${escapeHtml(t.payee_name)}</div><div class="meta">${dayLabel(t.created_at)}${t.status === "completed" ? "" : ` · ${t.status === "paused" ? "Paused by Smart Pause" : "Cancelled"}`}</div></div>
+               <span class="num ${t.status === "completed" ? "" : "muted"}">${t.status === "cancelled" ? "" : "-"}${sgd(t.amount)}</span></div>`).join("")
+             : `<p class="meta">No transfers yet.</p>`}</div>`
+        : ""}`,
+  },
+
+  // Log in (the test accounts are synthetic people, see the README)
+  login: {
+    title: "Log in",
+    back: "home",
+    tab: "home",
+    render: () => `
+      ${tip("Log in to your account to see your balance and make transfers.")}
+      <form class="card form" id="loginForm" style="margin-top:14px" novalidate>
+        <p class="field-label" style="margin-top:0">Test accounts</p>
+        <div class="chips" role="group" aria-label="Test accounts" style="margin-top:8px">
+          <button type="button" class="chip" data-email="jason.tan@spellbreak.test">Jason Tan</button>
+          <button type="button" class="chip" data-email="alex.lim@spellbreak.test">Alex Lim</button>
+        </div>
+        <label class="field-label" for="loginEmail">Email</label>
+        <input class="m-input" id="loginEmail" type="email" autocomplete="username" required />
+        <label class="field-label" for="loginPassword">Password</label>
+        <input class="m-input" id="loginPassword" type="password" autocomplete="current-password" required />
+        <p class="form-error" id="loginError" hidden></p>
+        <button type="submit" class="btn btn-primary" style="margin-top:14px">Log in</button>
+      </form>
+      ${bank.user ? `<p class="meta" style="text-align:center;margin-top:12px">Logged in as ${escapeHtml(bank.user.name)}. <button type="button" class="text-btn" id="logout">Log out</button></p>` : ""}`,
+    mount(view) {
+      view.querySelectorAll("[data-email]").forEach((chip) =>
+        chip.addEventListener("click", () => {
+          $("#loginEmail", view).value = chip.dataset.email;
+          view.querySelectorAll("[data-email]").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+          $("#loginPassword", view).focus();
+        })
+      );
+      $("#loginForm", view).addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const error = $("#loginError", view);
+        const r = await api("/auth/login", { method: "POST", body: { email: $("#loginEmail", view).value.trim(), password: $("#loginPassword", view).value } });
+        if (!r.ok) {
+          error.textContent = r.data.error || "Couldn’t log in.";
+          error.hidden = false;
+          return;
+        }
+        await loadAccount();
+        toast(`Logged in as ${bank.user.name}`);
+        go(bank.account ? "transfer" : "home");
+      });
+      $("#logout", view)?.addEventListener("click", async () => {
+        await api("/auth/logout", { method: "POST" });
+        await loadAccount();
+        toast("Logged out");
+        go("home");
+      });
+    },
   },
 
   more: {
@@ -124,6 +242,7 @@ const SCREENS = {
     tab: "more",
     render: () => `
       <div class="card">
+        <button type="button" class="row" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left" data-go="login"><span class="tile-icon">${icon("key")}</span><span class="grow"><span class="title">${bank.user ? escapeHtml(bank.user.name) : "Log in"}</span><br><span class="meta">${bank.user ? "Switch account or log out" : "See your balance and make transfers"}</span></span></button>
         <button type="button" class="row" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left" data-go="security"><span class="tile-icon">${icon("shield")}</span><span class="grow"><span class="title">Security</span><br><span class="meta">Scam protection extension</span></span><span class="badge ${state.on ? "clear" : "neutral"}">${state.on ? "On" : "Off"}</span></button>
         <button type="button" class="row" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left" data-go="statements"><span class="tile-icon">${icon("doc")}</span><span class="grow"><span class="title">e-Statements</span></span></button>
         <button type="button" class="row" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left" data-go="onetoken"><span class="tile-icon">${icon("key")}</span><span class="grow"><span class="title">OneToken</span></span></button>
@@ -162,125 +281,167 @@ const SCREENS = {
       view.querySelectorAll("[data-feature]").forEach((box) =>
         box.addEventListener("change", () => { state.features[box.dataset.feature] = box.checked; save(); })
       );
-      $("#turnOn", view)?.addEventListener("click", () => { state.on = true; save(); toast("Ollie is on. Try a transfer to a new payee."); go("home"); });
+      $("#turnOn", view)?.addEventListener("click", () => { state.on = true; save(); toast("Ollie is on. Unusual transfers will be paused so you can check first."); go("home"); });
       $("#turnOff", view)?.addEventListener("click", () => { state.on = false; save(); toast("Extension turned off"); go("security"); });
     },
   },
 
-  // E2  (scenario: a deepfake "boss" on a WhatsApp video call asks for an urgent vendor payment)
+  // E2  Transfer. Smart Pause runs on the server, using the customer's own history and settings (SCRUM-19).
   transfer: {
     code: "E2",
     title: "Transfer",
     back: "home",
     tab: "pay",
-    render: () => `
-      <div class="card">
-        <div class="field-label">To</div>
-        <div class="payee" style="margin-top:8px"><span class="avatar">AT</span><div class="grow"><div class="title" style="font-weight:700">Apex Trading Pte Ltd</div><div class="meta num">UOB ••• 2291</div></div><span class="badge signs">New payee</span></div>
-      </div>
-      <div class="card">
-        <div class="field-label">Amount</div>
-        <div class="amount num">S$4,800.00</div>
-      </div>
-      <div class="card">
-        <div class="row"><div class="grow"><div class="field-label">From</div><div class="title">360 Account</div></div><div class="meta num" style="text-align:right">Available<br>S$7,950.12</div></div>
-        <div class="row"><div class="grow"><div class="field-label">Reference</div><div class="title">Vendor payment for David</div></div></div>
-      </div>
-      ${state.on ? `<div class="guard-note">${ollie()}<span>Ollie checks unusual transfers before they go.</span></div>` : ""}
-      <div class="btn-stack"><button type="button" class="btn btn-primary" id="transferNow">Transfer now</button></div>`,
+    render: () => {
+      if (!bank.account) return loginPrompt("Log in to make a transfer. Smart Pause checks it against your own account history.");
+      const saved = bank.account.payees;
+      return `
+      <form id="transferForm" novalidate>
+        <div class="card">
+          <label class="field-label" for="payeeSelect">To</label>
+          <select class="m-input" id="payeeSelect">
+            <option value="new">New payee</option>
+            ${saved.map((p) => `<option value="${p.id}">${escapeHtml(p.payee_name)} (${escapeHtml(p.masked)})</option>`).join("")}
+          </select>
+          <div id="newPayee">
+            <label class="field-label" for="payeeName">Payee name</label>
+            <input class="m-input" id="payeeName" autocomplete="off" />
+            <label class="field-label" for="payeeAccount">Account number</label>
+            <input class="m-input num" id="payeeAccount" inputmode="numeric" placeholder="e.g. 451-302-2291" autocomplete="off" />
+          </div>
+        </div>
+        <div class="card">
+          <label class="field-label" for="amountInput">Amount (S$)</label>
+          <input class="m-input amount num" id="amountInput" inputmode="decimal" placeholder="0.00" autocomplete="off" />
+        </div>
+        <div class="card">
+          <div class="row"><div class="grow"><div class="field-label">From</div><div class="title">${escapeHtml(bank.account.account_name)}</div></div><div class="meta num" style="text-align:right">Available<br>${sgd(bank.account.balance)}</div></div>
+          <div class="row"><div class="grow"><label class="field-label" for="reference">Reference</label><input class="m-input" id="reference" placeholder="Optional" autocomplete="off" /></div></div>
+        </div>
+        ${state.on ? `<div class="guard-note">${ollie()}<span>Ollie checks unusual transfers before they go.</span></div>` : ""}
+        <p class="form-error" id="transferError" hidden></p>
+        <div class="btn-stack"><button type="submit" class="btn btn-primary" id="transferNow">Transfer now</button></div>
+      </form>`;
+    },
     mount(view) {
-      $("#transferNow", view).addEventListener("click", () => {
-        if (active("pause")) openSheet(smartPauseSheet());
-        else go("sent");
+      const form = $("#transferForm", view);
+      if (!form) return;
+      const select = $("#payeeSelect", view);
+      select.addEventListener("change", () => ($("#newPayee", view).hidden = select.value !== "new"));
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const error = $("#transferError", view);
+        const button = $("#transferNow", view);
+        const savedPayee = bank.account.payees.find((p) => String(p.id) === select.value);
+        const body = {
+          payee_name: savedPayee ? savedPayee.payee_name : $("#payeeName", view).value.trim(),
+          payee_account: savedPayee ? savedPayee.payee_account : $("#payeeAccount", view).value.trim(),
+          amount: Number($("#amountInput", view).value.replace(/[^0-9.]/g, "")),
+        };
+        if (!body.payee_name || !body.payee_account) {
+          error.textContent = "Choose a payee, or enter the new payee’s name and account number.";
+          error.hidden = false;
+          return;
+        }
+        if (!(body.amount > 0)) {
+          error.textContent = "Enter the amount to send.";
+          error.hidden = false;
+          return;
+        }
+        error.hidden = true;
+        button.disabled = true;
+        button.textContent = active("pause") ? "Ollie is checking…" : "Sending…";
+        const r = await api("/transfers", { method: "POST", body });
+        button.disabled = false;
+        button.textContent = "Transfer now";
+
+        if (r.status === 401) return go("login");
+        if (!r.ok) {
+          error.textContent = r.data.error || "Couldn’t make this transfer.";
+          error.hidden = false;
+          return;
+        }
+        if (r.data.transfer.status === "paused") {
+          pending = { id: r.data.transfer.id, payee_name: body.payee_name, payee_account: body.payee_account, amount: body.amount, isNew: !savedPayee, reasons: r.data.smart_pause.reasons };
+          openSheet(smartPauseSheet(r.data.smart_pause));
+        } else {
+          lastSent = { payee_name: body.payee_name, amount: body.amount, paused: false };
+          await loadAccount();
+          go("sent");
+        }
       });
     },
   },
 
-  // E4  Verify first: the customer shares the screen recording of the video call
+  // E4  Verify first: check what they sent (a message, screenshot, voice note or video call).
+  //     Runs the same live checks as Quick Scam Check, together with the paused payment.
   verify: {
     code: "E4",
     title: "Verify first",
-    back: "transfer",
+    back: "home",
     tab: "pay",
-    render: () => `
-      ${tip("Got this request on a call? Share the recording and I’ll check if the face or voice was made by AI.")}
+    render: () => {
+      if (!bank.user || bank.user.role !== "customer") return loginPrompt("Log in to check a message, screenshot, voice note or video call.");
+      const k = VERIFY_KINDS[verifyKind];
+      return `
+      ${tip(pending
+        ? `Before you send ${sgd(pending.amount)} to ${pending.payee_name}, check what they sent you. I’ll check it together with this payment.`
+        : "Got a request for money? Check the message, screenshot, voice note or video call first.")}
       <div class="chips" role="group" aria-label="What are you checking?" style="margin-top:16px" id="kinds">
-        <button type="button" class="chip" aria-pressed="false" data-kind="text">Text or link</button>
-        <button type="button" class="chip" aria-pressed="false" data-kind="image">Screenshot</button>
-        <button type="button" class="chip" aria-pressed="false" data-kind="voice">Voice note</button>
-        <button type="button" class="chip" aria-pressed="true" data-kind="video">Video call</button>
+        ${Object.entries(VERIFY_KINDS).map(([key, v]) => `<button type="button" class="chip" aria-pressed="${key === verifyKind}" data-kind="${key}">${v.label}</button>`).join("")}
       </div>
-      <div class="card" style="margin-top:14px">
-        <div class="video-card" id="videoCard">
-          <div class="thumb">${frameSvg("none")}<span class="play">${icon("play")}</span><span class="duration num">0:42</span></div>
-          <div class="grow"><div class="title">WhatsApp video call with “David”</div><div class="meta">Screen recording, 0:42</div></div>
-        </div>
-        <div class="paste-src" style="margin-top:14px">What happened</div>
-        <div class="paste">My boss David video called me on WhatsApp and asked me to pay a vendor S$4,800 urgently. He said he’d pay me back tomorrow.</div>
-      </div>
-      <div id="checkArea">
-        <div class="btn-stack"><button type="button" class="btn btn-primary" id="checkIt">Check the video</button></div>
-      </div>`,
+      <form class="card form" id="verifyForm" style="margin-top:14px" novalidate>
+        ${verifyKind === "text"
+          ? `<label class="field-label" for="vText" style="margin-top:0">Message or link</label>
+             <textarea class="m-input" id="vText" rows="5" placeholder="Paste what they sent you"></textarea>`
+          : `<label class="file-pick" for="vFile">${icon(k.icon)}<span class="grow"><strong id="vFileName">${k.pick}</strong><span class="meta">${k.hint}</span></span></label>
+             <input type="file" id="vFile" accept="${k.accept}" hidden />
+             <label class="field-label" for="vNote">What happened <span class="muted">(optional)</span></label>
+             <textarea class="m-input" id="vNote" rows="3" placeholder="Who contacted you and what did they ask for?"></textarea>`}
+        <label class="field-label" for="vSource">Where did you get it?</label>
+        <select class="m-input" id="vSource">${SOURCES.map((x) => `<option ${x === k.source ? "selected" : ""}>${x}</option>`).join("")}</select>
+        <p class="form-error" id="verifyError" hidden></p>
+      </form>
+      <div id="checkArea"><div class="btn-stack"><button type="button" class="btn btn-primary" id="checkIt">Check with SpellBreak</button></div></div>
+      <p class="small muted" style="text-align:center;margin-top:10px">Card numbers, NRICs and codes are hidden before anything is checked. Recordings are deleted after the check.</p>`;
+    },
     mount(view) {
       view.querySelectorAll("#kinds .chip").forEach((chip) =>
         chip.addEventListener("click", () => {
-          if (chip.dataset.kind !== "video") return toast("This demo shows the video call check");
+          verifyKind = chip.dataset.kind;
+          go("verify");
         })
       );
-      $("#checkIt", view).addEventListener("click", () => runDeepfakeScan($("#checkArea", view)));
+      const file = $("#vFile", view);
+      file?.addEventListener("change", () => {
+        if (file.files[0]) $("#vFileName", view).textContent = file.files[0].name;
+      });
+      $("#checkIt", view)?.addEventListener("click", () => runCheck(view));
     },
   },
 
-  // E5  Deepfake scan result
+  // E5  The check's result, with what to do about the paused payment
   result: {
     code: "E5",
-    title: "Deepfake scan",
+    title: "Check result",
     back: "verify",
     tab: "pay",
-    render: () => {
-      const r = DEEPFAKE_RESULT;
-      return `
-        <div class="verdict scam"><span class="v-icon">${icon("x")}</span><div><div class="v-title">Likely scam</div><div class="v-sub">Deepfake video call</div></div></div>
-        <div class="meter">${["No common signs", "Some signs", "Likely scam"].map((l, i) => `<span class="on ${i === 2 ? "active" : ""}">${l}</span>`).join("")}</div>
-        <div style="margin-top:16px">${tip(r.ollieTip)}</div>
-
-        <p class="section-title">What the deepfake scan found</p>
-        <div class="card scan-rows">
-          ${r.scan.map((row) => `
-            <div class="scan-row">
-              <div class="scan-top"><span class="scan-name">${icon(row.icon)}${row.name}</span><span class="badge ${row.level}">${row.label}</span></div>
-              <div class="scan-bar"><i class="${row.level}" style="width:${row.strength}%"></i></div>
-            </div>`).join("")}
-        </div>
-
-        <p class="section-title">Moments flagged in the video</p>
-        <div class="frames">
-          ${r.moments.map((m) => `
-            <figure class="frame">
-              <div class="frame-img">${frameSvg(m.kind)}<span class="stamp num">${m.time}</span></div>
-              <figcaption>${m.text}</figcaption>
-            </figure>`).join("")}
-        </div>
-
-        <p class="section-title">Voice</p>
-        <div class="card"><ul class="voice-signs">${r.voiceSigns.map((v) => `<li>${icon("mic")}<span>${v}</span></li>`).join("")}</ul></div>
-
-        <p class="section-title">What “David” said</p>
-        <div class="card">
-          <blockquote class="said">${r.transcript}</blockquote>
-          <ol class="tricks" style="margin-top:12px">${r.tricks.map((t) => `<li><span><strong>${t.name}</strong><br>${t.quote}</span></li>`).join("")}</ol>
-        </div>
-
-        <div class="btn-stack">
-          <button type="button" class="btn btn-primary" id="cancelReport">${icon("report")}Cancel and report</button>
-          <button type="button" class="btn btn-secondary" data-toast="Calling David on the number saved in your phone (demo)">${icon("phone")}Call David on his saved number</button>
-          <button type="button" class="btn btn-ghost" id="continueAnyway">Continue anyway</button>
-        </div>
-        <p class="small muted" style="text-align:center;margin-top:8px">Demo result. The live deepfake scan connects in Sprint 2.</p>`;
-    },
+    render: () =>
+      lastCheck
+        ? resultHtml(lastCheck)
+        : `${tip("Check a message or recording first.")}<div class="btn-stack"><button type="button" class="btn btn-primary" data-go="verify">Verify first</button></div>`,
     mount(view) {
-      $("#cancelReport", view).addEventListener("click", () => go("reported"));
-      $("#continueAnyway", view).addEventListener("click", () => go("sent"));
+      $("#reportIt", view)?.addEventListener("click", () => reportCase($("#reportIt", view)));
+      $("#cancelIt", view)?.addEventListener("click", async () => {
+        if (await decide("cancelled")) {
+          toast("Transfer cancelled. Your money stayed in your account.");
+          go("home");
+        }
+      });
+      $("#goAhead", view)?.addEventListener("click", async () => {
+        if (await decide("proceeded")) go("sent");
+      });
     },
   },
 
@@ -416,18 +577,25 @@ const SCREENS = {
     tab: "pay",
     render: () => `
       <div class="done bad"><span class="big-icon">${icon("send")}</span><h2>Payment sent</h2>
-      <p>${state.on ? "Ollie has saved what he found in case you need to report it later." : "Tip: turn on the scam protection extension so Ollie can pause unusual payments."}</p></div>
+      ${lastSent ? `<p class="num"><strong>${sgd(lastSent.amount)}</strong> to ${escapeHtml(lastSent.payee_name)}${bank.account ? `. Balance now ${sgd(bank.account.balance)}` : ""}.</p>` : ""}
+      <p>${!state.on ? "Tip: turn on the scam protection extension so Ollie can pause unusual payments." : lastSent && lastSent.paused ? "Smart Pause saved why it paused this transfer, in case you need to report it later." : ""}</p></div>
       <div class="btn-stack"><button type="button" class="btn btn-secondary" data-go="home">Back to home</button>${state.on ? "" : `<button type="button" class="btn btn-primary" data-go="security">Turn on scam protection</button>`}</div>`,
+    mount() {
+      lastSent = null; // shown once, so a later "sent" screen (like a QR payment) doesn't repeat it
+    },
   },
   reported: {
-    title: "Transfer cancelled",
+    title: "Reported",
     back: "home",
     tab: "pay",
     render: () => `
-      <div class="done good"><span class="big-icon">${icon("check")}</span><h2>Your money is safe</h2>
-      <p>The transfer was cancelled and the case was sent to the OCBC triage team with the evidence you checked.</p>
-      <span class="case-ref num">Case RC-2041</span></div>
-      <div style="margin-top:18px">${tip("You did the right thing. Your money did not leave your account.")}</div>
+      ${lastReport && lastReport.transferCancelled
+        ? `<div class="done good"><span class="big-icon">${icon("check")}</span><h2>Your money is safe</h2>
+           <p>The transfer was cancelled and your report was sent to the OCBC triage team with what SpellBreak found.</p>`
+        : `<div class="done good"><span class="big-icon">${icon("check")}</span><h2>Report sent</h2>
+           <p>Your report was sent to the OCBC triage team with what SpellBreak found.</p>`}
+      ${lastReport ? `<span class="case-ref num">Case ${escapeHtml(lastReport.ref)}</span>` : ""}</div>
+      <div style="margin-top:18px">${tip(lastReport && lastReport.transferCancelled ? "You did the right thing. Your money did not leave your account." : "Thank you. Reports help OCBC warn other customers about this scam.")}</div>
       <div class="btn-stack"><button type="button" class="btn btn-secondary" data-go="home">Back to home</button></div>`,
   },
   "reported-qr": {
@@ -455,28 +623,56 @@ const SCREENS = {
     render: () => `
       <div class="done good"><span class="big-icon">${icon("lock")}</span><h2>We blocked that login</h2>
       <p>The code was never shown. Hang up on anyone asking for it, and don’t share any codes that arrive next.</p><span class="case-ref num">Case RC-2044</span></div>
-      <div class="btn-stack"><button type="button" class="btn btn-primary" data-toast="Calling the bank's official hotline (demo)">${icon("phone")}Call the bank</button><button type="button" class="btn btn-secondary" data-go="home">Back to home</button></div>`,
+      <div class="btn-stack"><button type="button" class="btn btn-primary" data-toast="Calling the bank's official hotline">${icon("phone")}Call the bank</button><button type="button" class="btn btn-secondary" data-go="home">Back to home</button></div>`,
   },
 };
 
 // ---------- Bottom sheets ----------
 
-// E3 Smart Pause
-function smartPauseSheet() {
+// What the customer chose on the Smart Pause sheet, saved on the server (SCRUM-19)
+async function decide(action, links = {}) {
+  if (!pending) return true;
+  const r = await api(`/transfers/${pending.id}/decision`, { method: "POST", body: { action, ...links } });
+  if (!r.ok) {
+    toast(r.data.error || "Couldn’t save your choice.");
+    return false;
+  }
+  if (action === "proceeded") lastSent = { payee_name: pending.payee_name, amount: pending.amount, paused: true };
+  if (action !== "verified") pending = null; // still waiting while they verify
+  await loadAccount();
+  return true;
+}
+
+// E3 Smart Pause: the reasons come from the server's check of this transfer
+function smartPauseSheet(result) {
   return {
     code: "E3",
     html: `
       <div class="pause-head">${ollie()}<div><div class="eyebrow">Smart Pause</div><h2 id="sheetTitle">Let’s pause for a moment</h2></div></div>
       <p style="margin-top:12px;color:var(--ink-2)">This transfer is different from your usual ones:</p>
       <ul class="reasons">
-        <li>${icon("alert")}Apex Trading Pte Ltd was added as a payee 3 minutes ago</li>
-        <li>${icon("alert")}S$4,800 is much more than you usually send</li>
-        <li>${icon("alert")}It is 60% of your available balance</li>
+        ${result.reasons.map((r) => `<li>${icon("alert")}${escapeHtml(r)}</li>`).join("")}
       </ul>
       <div class="btn-stack">
-        ${active("spellbreak") ? `<button type="button" class="btn btn-primary" data-go="verify">Verify first</button>` : `<button type="button" class="btn btn-primary" data-go="home" data-toast="Transfer cancelled">Cancel transfer</button>`}
-        <button type="button" class="btn btn-ghost" data-go="sent">I know what I’m doing</button>
+        ${active("spellbreak")
+          ? `<button type="button" class="btn btn-primary" id="pauseVerify">Verify first</button>`
+          : `<button type="button" class="btn btn-primary" id="pauseCancel">Cancel transfer</button>`}
+        <button type="button" class="btn btn-ghost" id="pauseProceed">I know what I’m doing</button>
       </div>`,
+    mount(el) {
+      $("#pauseVerify", el)?.addEventListener("click", async () => {
+        if (await decide("verified")) go("verify");
+      });
+      $("#pauseCancel", el)?.addEventListener("click", async () => {
+        if (await decide("cancelled")) {
+          toast("Transfer cancelled");
+          go("home");
+        }
+      });
+      $("#pauseProceed", el).addEventListener("click", async () => {
+        if (await decide("proceeded")) go("sent");
+      });
+    },
   };
 }
 
@@ -561,84 +757,257 @@ function statementSheet() {
   };
 }
 
-// ---------- Deepfake scan (demo data until the scan service connects in Sprint 2) ----------
+// QR and statement screens remember the customer's answers here
 const session = {};
 
-const DEEPFAKE_RESULT = {
-  ollieTip: "This looks like a deepfake of your boss. Hang up and call David on the number saved in your phone before you pay anything.",
-  // strength = how strong the signs are (bar length). Shown as words, not percentages.
-  scan: [
-    { name: "Face", icon: "video", level: "scam", label: "Strong AI signs", strength: 92 },
-    { name: "Voice", icon: "mic", level: "scam", label: "Likely cloned", strength: 86 },
-    { name: "Lip sync", icon: "play", level: "signs", label: "Out of sync 3 times", strength: 64 },
-  ],
-  moments: [
-    { time: "0:07", kind: "edge", text: "Edges of the face blur when he turns his head" },
-    { time: "0:15", kind: "lips", text: "Lips don’t match the words for about half a second" },
-    { time: "0:22", kind: "eyes", text: "Doesn’t blink for over 20 seconds" },
-    { time: "0:31", kind: "light", text: "Light on his face doesn’t match the room" },
-  ],
-  voiceSigns: [
-    "Flat tone with no breathing pauses",
-    "“Keep this between us” is repeated in exactly the same tone",
-    "Completely silent background, unlike a real meeting room",
-  ],
-  transcript: "“Alex, it’s David. I’m stuck in a board meeting in Hong Kong and my corporate card is blocked. Please pay Apex Trading S$4,800 now, before 5pm, and I’ll pay you back tomorrow. Keep this between us for now.”",
-  tricks: [
-    { name: "Urgency", quote: "“now, before 5pm”" },
-    { name: "Secrecy", quote: "“Keep this between us”" },
-    { name: "Unusual payment", quote: "“pay Apex Trading… I’ll pay you back tomorrow”" },
-    { name: "Avoids checks", quote: "“stuck in a board meeting”" },
-  ],
+// ---------- Verify first: the real checks ----------
+const VERIFY_KINDS = {
+  text: { label: "Message or link", source: "WhatsApp" },
+  image: { label: "Screenshot", icon: "doc", pick: "Choose a screenshot", hint: "PNG or JPG, up to 5 MB", accept: "image/png,image/jpeg,image/webp", source: "WhatsApp" },
+  voice: { label: "Voice note", icon: "mic", pick: "Choose a voice note", hint: "MP3, M4A or WAV, up to 2 minutes", accept: "audio/*", source: "WhatsApp" },
+  video: { label: "Video call", icon: "video", pick: "Choose the call recording", hint: "MP4 or MOV, up to 2 minutes", accept: "video/*", source: "Video call" },
+};
+const SOURCES = ["WhatsApp", "SMS", "Telegram", "Phone call", "Video call", "Email", "Other"];
+let verifyKind = "video";
+
+const CHECK_STEPS = {
+  text: ["Hiding card numbers, NRICs and codes", "Text agent: reading the message", "Explainer: combining the findings"],
+  image: ["Hiding card numbers, NRICs and codes", "Image agent: reading the screenshot", "Explainer: combining the findings"],
+  voice: ["Reading the voice note", "Voice agent: writing down what was said", "Text agent: reading what was said", "Explainer: combining the findings"],
+  video: ["Taking key frames and the sound from the video", "Face check: looking for face swaps and AI-made pictures", "Voice agent: writing down what was said", "Text agent: reading what was said", "Explainer: combining the findings"],
 };
 
-// The steps SpellBreak's agents run on a video, shown live so the demo explains the multi-agent design
-const SCAN_STEPS = [
-  "Pulling key frames from the video",
-  "Face agent: checking for an AI-made face",
-  "Voice agent: checking for a cloned voice",
-  "Text agent: reading what was said",
-  "Explainer: combining the findings",
-];
-
-function runDeepfakeScan(area) {
-  area.innerHTML = `<div class="card scan-progress" aria-live="polite"><ul>${SCAN_STEPS.map((step) => `<li><span class="dot"></span>${step}</li>`).join("")}</ul></div>`;
+// Steps tick by while the server works, then wait on the last one until the answer arrives
+function showProgress(area, kind) {
+  const steps = CHECK_STEPS[kind];
+  area.innerHTML = `<div class="card scan-progress" aria-live="polite"><ul>${steps.map((x) => `<li><span class="dot"></span>${x}</li>`).join("")}</ul></div>`;
   area.scrollIntoView({ behavior: "smooth", block: "end" });
   const items = area.querySelectorAll("li");
   let i = 0;
-  const tick = () => {
-    if (i > 0) items[i - 1].className = "done";
-    if (i === items.length) return setTimeout(() => go("result"), 350);
-    items[i].className = "active";
+  items[0].className = "active";
+  const timer = setInterval(() => {
+    if (i >= items.length - 1) return;
+    items[i].className = "done";
     i += 1;
-    setTimeout(tick, 650);
-  };
-  tick();
+    items[i].className = "active";
+  }, 2200);
+  return () => clearInterval(timer);
 }
 
-// Stylised video frame (no real person). kind marks where the scan found a problem.
-function frameSvg(kind) {
-  const boxes = {
-    edge: '<rect x="58" y="40" width="44" height="28" rx="4"/>',
-    lips: '<rect x="69" y="44" width="22" height="13" rx="4"/>',
-    eyes: '<rect x="63" y="27" width="34" height="13" rx="4"/>',
-    light: '<rect x="61" y="15" width="38" height="46" rx="6"/>',
+async function runCheck(view) {
+  const error = $("#verifyError", view);
+  const fail = (message) => {
+    error.textContent = message;
+    error.hidden = false;
   };
-  const glow = kind === "light" ? '<path d="M80 17 a19 23 0 0 1 0 46 Z" fill="#f5a524" opacity="0.35"/>' : "";
-  const box = boxes[kind] ? `<g fill="none" stroke="#ff4d5a" stroke-width="2" stroke-dasharray="4 3">${boxes[kind]}</g>` : "";
-  return `<svg viewBox="0 0 160 90" aria-hidden="true">
-    <rect width="160" height="90" fill="#2a303b"/>
-    <rect x="0" y="0" width="160" height="58" fill="#343b48"/>
-    <rect x="18" y="12" width="34" height="26" rx="2" fill="#3e4656"/>
-    <path d="M44 90 C46 70 60 64 80 64 C100 64 114 70 116 90 Z" fill="#596173"/>
-    <ellipse cx="80" cy="40" rx="17" ry="22" fill="#8a909c"/>
-    ${glow}
-    <path d="M63 34 Q80 14 97 34 Q96 20 80 17 Q64 20 63 34 Z" fill="#4a4f5a"/>
-    ${box}
-  </svg>`;
+  error.hidden = true;
+  const kind = verifyKind;
+  const form = new FormData();
+  form.append("source", $("#vSource", view).value);
+  if (pending) {
+    // The paused payment goes with the check (payee match and the payment's own risk)
+    form.append("payee_name", pending.payee_name);
+    form.append("payee_account", pending.payee_account);
+    form.append("amount", String(pending.amount));
+  }
+  let path = "/checks";
+  if (kind === "text") {
+    const text = $("#vText", view).value.trim();
+    if (text.length < 3) return fail("Paste the message or link to check.");
+    form.append("mode", "text");
+    form.append("text", text);
+  } else {
+    const file = $("#vFile", view).files[0];
+    if (!file) return fail(`${VERIFY_KINDS[kind].pick}.`);
+    const note = $("#vNote", view).value.trim();
+    if (kind === "image") {
+      form.append("mode", "image");
+      form.append("text", note);
+    } else {
+      path = "/checks/media";
+      form.append("note", note);
+    }
+    form.append("file", file);
+  }
+
+  const stop = showProgress($("#checkArea", view), kind);
+  let response = null;
+  let data = {};
+  try {
+    response = await fetch(`/api${path}`, { method: "POST", credentials: "include", body: form });
+    data = await response.json().catch(() => ({}));
+  } catch (e) {
+    response = null;
+  }
+  stop();
+  if (!response || !response.ok) {
+    $("#checkArea", view).innerHTML = `<div class="btn-stack"><button type="button" class="btn btn-primary" id="checkIt">Try again</button></div>`;
+    $("#checkIt", view).addEventListener("click", () => runCheck(view));
+    if (response && response.status === 401) return go("login");
+    return fail(!response ? "Couldn’t reach SpellBreak. Check your connection and try again." : data.error || "Couldn’t check this. Please try again.");
+  }
+  lastCheck = { kind, data };
+  go("result");
 }
 
-const code = () => String(Math.floor(100000 + Math.random() * 900000)).replace(/(\d{3})(\d{3})/, "$1 $2");
+const LEVEL_VIEW = {
+  likely_scam: { cls: "scam", title: "Likely scam", icon: "x", n: 2 },
+  some_signs: { cls: "signs", title: "Some scam signs", icon: "alert", n: 1 },
+  no_common_signs: { cls: "clear", title: "No common scam signs", icon: "check", n: 0 },
+};
+const SCAN_WORDS = {
+  high: ["scam", "Strong AI signs"],
+  medium: ["signs", "Some AI signs"],
+  low: ["clear", "No strong AI signs"],
+  couldnt_check: ["neutral", "Couldn’t check"],
+};
+
+// Ollie's one-line advice for the result
+function adviceFor(final) {
+  const rules = (final.risk && final.risk.rules) || [];
+  if (final.level === "no_common_signs") {
+    return pending
+      ? "I didn’t find common scam signs. If you know this payee, you can go ahead. If anything feels off, call them on a number you already have."
+      : "I didn’t find common scam signs. If they later ask for money, codes or your details, check again.";
+  }
+  if (rules.includes("payee_match")) return "Stop. What they sent names the account you’re about to pay. Don’t send the money until you’ve checked with them on a number you already have.";
+  if (rules.includes("known_person")) return "Hang up and call them back on the number saved in your phone before you pay anything.";
+  if (final.safe_actions && final.safe_actions[0]) return final.safe_actions[0];
+  return "Don’t send money or share codes until you’ve checked with them another way.";
+}
+
+const clockTime = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+
+function resultHtml({ data }) {
+  const final = data.final;
+  const lv = LEVEL_VIEW[final.level] || LEVEL_VIEW.some_signs;
+  const scan = data.deepfake || null;
+  const match = final.match;
+  const reasons = (final.risk && final.risk.reasons) || [];
+  const tricks = final.tricks || [];
+  const isScam = final.level !== "no_common_signs";
+
+  const scanRows = scan
+    ? [
+        scan.frames && scan.frames.length ? ["Face and picture", "video", scan.videoLevel, scan.videoScore, ""] : null,
+        ["Voice", "mic", scan.voiceLevel, scan.voiceScore, scan.voiceLevel === "couldnt_check" ? "Voice clone check coming soon" : ""],
+      ]
+        .filter(Boolean)
+        .map(([name, ic, level, score, label]) => {
+          const [cls, word] = SCAN_WORDS[level] || SCAN_WORDS.couldnt_check;
+          const width = typeof score === "number" ? Math.max(4, Math.round(score * 100)) : 0;
+          return `<div class="scan-row"><div class="scan-top"><span class="scan-name">${icon(ic)}${name}</span><span class="badge ${cls}">${label || word}</span></div>
+            <div class="scan-bar"><i class="${cls}" style="width:${width}%"></i></div></div>`;
+        })
+        .join("")
+    : "";
+  const frames =
+    scan && scan.frames
+      ? scan.frames
+          .map((f) => {
+            const [cls, word] = SCAN_WORDS[f.level] || SCAN_WORDS.couldnt_check;
+            return `<figure class="frame ${f.level === "high" ? "flagged" : ""}"><div class="frame-img"><img src="${f.image}" alt="Frame at ${clockTime(f.position)}" /><span class="stamp num">${clockTime(f.position)}</span></div>
+              <figcaption><span class="badge ${cls}">${word}</span></figcaption></figure>`;
+          })
+          .join("")
+      : "";
+
+  const actions = pending
+    ? isScam
+      ? `<button type="button" class="btn btn-primary" id="reportIt">${icon("report")}Cancel and report</button>
+         <button type="button" class="btn btn-secondary" id="cancelIt">Cancel the transfer</button>
+         <button type="button" class="btn btn-ghost" id="goAhead">Send ${sgd(pending.amount)} anyway</button>`
+      : `<button type="button" class="btn btn-primary" id="goAhead">Send ${sgd(pending.amount)} to ${escapeHtml(pending.payee_name)}</button>
+         <button type="button" class="btn btn-secondary" id="cancelIt">Cancel the transfer</button>`
+    : isScam
+      ? `<button type="button" class="btn btn-primary" id="reportIt">${icon("report")}Report to OCBC</button>
+         <button type="button" class="btn btn-secondary" data-go="home">Done</button>`
+      : `<button type="button" class="btn btn-secondary" data-go="home">Done</button>`;
+
+  return `
+    <div class="verdict ${lv.cls}"><span class="v-icon">${icon(lv.icon)}</span><div><div class="v-title">${lv.title}</div>
+      <div class="v-sub">${escapeHtml(match ? match.name : isScam ? "Possible scam" : "Nothing common found")}</div></div></div>
+    <div class="meter">${["No common signs", "Some signs", "Likely scam"].map((l, i) => `<span class="on ${i === lv.n ? "active" : ""}">${l}</span>`).join("")}</div>
+    <div style="margin-top:16px">${tip(adviceFor(final))}</div>
+
+    ${match ? `<div class="card match-card" style="margin-top:14px">
+      <div class="meta">${match.strength === "close" ? "Looks like a known scam" : "Might be a known scam"}</div>
+      <div class="title">${escapeHtml(match.name)}</div>
+      <p class="small" style="margin:6px 0 0;color:var(--ink-2)">${escapeHtml(match.explanation)}</p>
+      <div class="chips" style="margin-top:10px">${match.usual_tricks.map((t) => `<span class="chip ${t.found ? "found" : ""}">${t.found ? icon("check") : ""}${escapeHtml(t.name)}</span>`).join("")}</div>
+    </div>` : ""}
+
+    ${reasons.length ? `<p class="section-title">${isScam ? "Why SpellBreak flagged this" : "What SpellBreak checked"}</p>
+      <ul class="reasons ${isScam ? "" : "calm"}">${reasons.map((r) => `<li>${icon(isScam ? "alert" : "check")}${escapeHtml(r)}</li>`).join("")}</ul>` : ""}
+
+    ${scanRows ? `<p class="section-title">What the deepfake scan found</p><div class="card scan-rows">${scanRows}</div>` : ""}
+    ${frames ? `<p class="section-title">Frames checked</p><div class="frames">${frames}</div>` : ""}
+
+    ${data.transcript || tricks.length ? `<p class="section-title">${data.transcript ? "What was said" : "Scam tricks found"}</p><div class="card">
+      ${data.transcript ? `<blockquote class="said">${escapeHtml(data.transcript)}</blockquote>` : ""}
+      ${tricks.length ? `<ol class="tricks" style="margin-top:${data.transcript ? 12 : 0}px">${tricks.map((t) => `<li><span><strong>${escapeHtml(t.name)}</strong>${t.quote ? `<br>“${escapeHtml(t.quote)}”` : ""}</span></li>`).join("")}</ol>` : ""}
+    </div>` : ""}
+
+    ${final.safe_actions && final.safe_actions.length ? `<p class="section-title">What to do</p><div class="card"><ul class="safe-list">${final.safe_actions.map((a) => `<li>${icon("check")}${escapeHtml(a)}</li>`).join("")}</ul></div>` : ""}
+
+    <div class="btn-stack">${actions}</div>
+    ${data.saved ? `<p class="small muted" style="text-align:center;margin-top:8px">Saved to your check history. Recordings are never kept.</p>` : ""}`;
+}
+
+// ---------- Report to OCBC (a real case for the triage team) ----------
+// The scam type staff see on the triage dashboard and Analytics
+const CASE_TYPES = {
+  voice_clone_family: "Impersonation",
+  voice_clone_bank: "Impersonation",
+  deepfake_executive: "Impersonation",
+  deepfake_government: "Impersonation",
+  deepfake_investment: "Investment",
+  ai_phishing_message: "Phishing",
+  ecommerce_scam: "E-commerce",
+  job_scam: "Job scam",
+  fake_friend_code: "Account access",
+};
+
+async function reportCase(button) {
+  const { data } = lastCheck;
+  const final = data.final;
+  const tricks = final.tricks || [];
+  const reasons = (final.risk && final.risk.reasons) || [];
+  // Only what SpellBreak found (already masked), never the customer's original message or file
+  const evidence = [
+    ...(pending ? pending.reasons.map((r) => `Smart Pause: ${r}`) : []),
+    ...reasons,
+    ...tricks.map((t) => `${t.name}${t.quote ? `: “${t.quote}”` : ""}`),
+    data.transcript ? `What was said: “${data.transcript}”` : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 4000);
+  const body = {
+    scam_type: CASE_TYPES[final.scam_type] || "Other",
+    looks_like: (final.match ? final.match.name : "Possible scam").slice(0, 150),
+    risk_score: final.risk ? final.risk.score : final.level === "likely_scam" ? 80 : 55,
+    amount: pending ? pending.amount : null,
+    amount_note: pending ? `${sgd(pending.amount)} to ${pending.isNew ? "new payee" : pending.payee_name}`.slice(0, 150) : "",
+    source: pending ? "Mobile app, Smart Pause" : "Mobile app, Verify first",
+    evidence: evidence || "Reported from a SpellBreak check.",
+    signals: [...new Set([...(pending && pending.isNew ? ["New payee"] : []), ...tricks.map((t) => t.name)])].slice(0, 10).map((x) => x.slice(0, 60)),
+    summary: [final.claimed_identity && `Claimed to be: ${final.claimed_identity}`, final.requested_action && `Asked for: ${final.requested_action}`]
+      .filter(Boolean)
+      .join(". ")
+      .slice(0, 2000),
+  };
+  button.disabled = true;
+  const r = await api("/cases", { method: "POST", body });
+  button.disabled = false;
+  if (!r.ok) return toast(r.data.error || "Couldn’t send your report. Please try again.");
+
+  const hadTransfer = Boolean(pending);
+  // Cancels the paused transfer and links the case to it, so this payee counts as reported for other customers
+  if (hadTransfer && !(await decide("reported", { case_id: r.data.id, ...(data.checkId ? { check_id: data.checkId } : {}) }))) return;
+  lastReport = { ref: r.data.ref, transferCancelled: hadTransfer };
+  go("reported");
+}
 
 // ---------- Router ----------
 const view = $("#view");
@@ -653,7 +1022,7 @@ function go(name) {
 
   appbar.innerHTML = `
     ${screen.back ? `<button type="button" class="icon-btn" data-go="${screen.back}" aria-label="Back">${icon("back")}</button>` : ""}
-    <h1>${screen.title}</h1>
+    <h1>${typeof screen.title === "function" ? screen.title() : screen.title}</h1>
     <button type="button" class="ollie-pill ${state.on ? "" : "off"}" data-go="security" aria-label="Scam protection ${state.on ? "on" : "off"}">${ollie()}Ollie ${state.on ? "on" : "off"}</button>`;
 
   view.innerHTML = screen.render();
@@ -664,7 +1033,6 @@ function go(name) {
     if (t.dataset.tab === screen.tab) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
   });
-  markRail(screen.code || name);
   if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
 }
 
@@ -674,14 +1042,12 @@ function openSheet(sheet) {
   el.hidden = false;
   $("#sheetBackdrop").hidden = false;
   sheet.mount?.(el);
-  markRail(sheet.code);
   el.querySelector("button")?.focus({ preventScroll: true });
 }
 
 function closeSheet(silent) {
   $("#sheet").hidden = true;
   $("#sheetBackdrop").hidden = true;
-  if (!silent) markRail(SCREENS[current].code || current);
 }
 
 $("#sheetBackdrop").addEventListener("click", () => closeSheet());
@@ -689,49 +1055,15 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet
 
 // One click handler for every [data-go] / [data-toast] button in the app
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-go], [data-toast], [data-soon], [data-scenario]");
+  const el = e.target.closest("[data-go], [data-toast], [data-soon]");
   if (!el) return;
-  if (el.dataset.soon !== undefined) return toast("Not part of this demo");
-  if (el.dataset.scenario) return runScenario(el.dataset.scenario);
+  if (el.dataset.soon !== undefined) return toast("Coming soon");
   if (el.dataset.toast) toast(el.dataset.toast);
   if (el.dataset.go) go(el.dataset.go);
-});
-
-// ---------- Desktop scenario rail ----------
-const RAIL = [
-  ["Set up", [["E1", "Turn on the extension", "security"]]],
-  ["Deepfake boss on a video call", [["E2", "Urgent transfer for “David”", "transfer"], ["E3", "Smart Pause pop-up", "pause"], ["E4", "Verify first: the video call", "verify"], ["E5", "Deepfake scan result", "result"]]],
-  ["QR payment", [["E6", "What are you paying for?", "scan"], ["E7", "QR mismatch pause", "qr-mismatch"]]],
-  ["Login code", [["E8", "Login Code Guard", "onetoken"]]],
-  ["Statements", [["E9", "Who is this for?", "statements"], ["E10", "Statement Shield: stop", "statement-stop"]]],
-];
-
-$("#railNav").innerHTML = RAIL.map(
-  ([group, items]) => `<div class="rail-group"><strong>${group}</strong>${items
-    .map(([c, label, target]) => `<button type="button" data-scenario="${target}" data-code="${c}"><code>${c}</code>${label}</button>`)
-    .join("")}</div>`
-).join("");
-$("#railOllie").innerHTML = ollieSvg();
-
-function runScenario(target) {
-  if (!state.on) { state.on = true; save(); } // scenarios need the extension on
-  if (target === "pause") { go("transfer"); openSheet(smartPauseSheet()); return; }
-  go(target);
-}
-
-function markRail(codeId) {
-  document.querySelectorAll("#railNav [data-code]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.code === codeId)));
-}
-
-$("#resetDemo").addEventListener("click", () => {
-  state = structuredClone(DEFAULT_STATE);
-  save();
-  go("home");
-  toast("Demo reset. The extension is off.");
 });
 
 // Tab bar icons
 document.querySelectorAll("#tabbar [data-icon]").forEach((s) => (s.innerHTML = icon(s.dataset.icon)));
 
-// Start on the screen in the URL (e.g. http://localhost:4000/#scan), or Home
-go(SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : "home");
+// Load the logged-in customer's account, then start on the screen in the URL (e.g. #scan), or Home
+loadAccount().finally(() => go(SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : "home"));

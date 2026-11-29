@@ -27,48 +27,52 @@
               <h2 id="featTitle">Features</h2>
               <div class="feature-list">
                 <label class="feature">
+                  <span class="icon-tile" data-icon="extension"></span>
+                  <span class="grow"><strong>SpellBreak extension</strong><span>Turns all the features below on or off in the OCBC app. Saved to your account, so your phone uses the same settings.</span></span>
+                  <span class="switch"><input type="checkbox" id="extensionOn" aria-label="SpellBreak extension" /><span class="track"></span></span>
+                </label>
+                <label class="feature">
                   <span class="icon-tile" data-icon="pause"></span>
                   <span class="grow"><strong>Smart Pause <span class="badge clear plain">Recommended</span></strong><span>Pauses unusual transfers and explains why, so you can check first.</span></span>
-                  <span class="switch"><input type="checkbox" checked data-feature="Smart Pause" /><span class="track"></span></span>
+                  <span class="switch"><input type="checkbox" checked data-feature="pause" aria-label="Smart Pause" /><span class="track"></span></span>
                 </label>
                 <label class="feature">
                   <span class="icon-tile" data-icon="scan"></span>
                   <span class="grow"><strong>Spellbreak inside payments</strong><span>When you tap “Verify first”, check the message or call without leaving the payment.</span></span>
-                  <span class="switch"><input type="checkbox" checked data-feature="Spellbreak inside payments" /><span class="track"></span></span>
+                  <span class="switch"><input type="checkbox" checked data-feature="spellbreak" aria-label="Spellbreak inside payments" /><span class="track"></span></span>
                 </label>
                 <label class="feature">
                   <span class="icon-tile" data-icon="qr"></span>
                   <span class="grow"><strong>QR payment check</strong><span>Asks what you’re paying for, and pauses if the QR pays the wrong kind of account.</span></span>
-                  <span class="switch"><input type="checkbox" checked data-feature="QR payment check" /><span class="track"></span></span>
+                  <span class="switch"><input type="checkbox" checked data-feature="qr" aria-label="QR payment check" /><span class="track"></span></span>
                 </label>
                 <label class="feature">
                   <span class="icon-tile" data-icon="key"></span>
                   <span class="grow"><strong>Login Code Guard</strong><span>Hides your login code and shows where the login is coming from first.</span></span>
-                  <span class="switch"><input type="checkbox" checked data-feature="Login Code Guard" /><span class="track"></span></span>
+                  <span class="switch"><input type="checkbox" checked data-feature="login" aria-label="Login Code Guard" /><span class="track"></span></span>
                 </label>
                 <label class="feature">
                   <span class="icon-tile" data-icon="report"></span>
                   <span class="grow"><strong>Statement Shield <span class="badge neutral plain">Nice to have</span></strong><span>Asks who a statement is for before you download it.</span></span>
-                  <span class="switch"><input type="checkbox" data-feature="Statement Shield" /><span class="track"></span></span>
+                  <span class="switch"><input type="checkbox" data-feature="statement" aria-label="Statement Shield" /><span class="track"></span></span>
                 </label>
                 <label class="feature">
                   <span class="icon-tile" data-icon="lock"></span>
                   <span class="grow"><strong>Second Session Alarm <span class="badge neutral plain">Nice to have</span></strong><span>Alerts you if a second login session starts on your account.</span></span>
-                  <span class="switch"><input type="checkbox" data-feature="Second Session Alarm" /><span class="track"></span></span>
+                  <span class="switch"><input type="checkbox" data-feature="second_session" aria-label="Second Session Alarm" /><span class="track"></span></span>
                 </label>
               </div>
             </section>
 
             <section class="panel" aria-labelledby="pauseTitle">
               <h2 id="pauseTitle">When should Smart Pause step in?</h2>
-              <p class="muted" style="margin-top:6px">Ollie only pauses when risk signals stack up, so everyday payments stay fast.</p>
-              <div class="signal-list">
-                <label class="signal"><input type="checkbox" checked /> New payee</label>
-                <label class="signal"><input type="checkbox" checked /> Amount far above your usual</label>
-                <label class="signal"><input type="checkbox" checked /> Large share of your balance</label>
-                <label class="signal"><input type="checkbox" checked disabled /> Payee reported by other customers <span class="badge scam plain">Always pauses</span></label>
-                <label class="signal"><input type="checkbox" checked /> Payment started from a chat link</label>
-              </div>
+              <p class="muted" style="margin-top:6px">Ollie compares each transfer with your own past transfers, and only pauses when these signals stack up, so everyday payments stay fast.</p>
+              <ul class="signal-list">
+                <li class="signal">A payee you’ve never paid, or added in the last day</li>
+                <li class="signal">An amount far above what you usually send</li>
+                <li class="signal">Half or more of your available balance</li>
+                <li class="signal">A payee other customers reported to OCBC <span class="badge scam plain">Always pauses</span></li>
+              </ul>
               <p class="section-label" id="thresholdLabel">Signals needed before pausing</p>
               <div class="segmented" role="radiogroup" aria-labelledby="thresholdLabel" id="threshold">
                 <button type="button" role="radio" aria-pressed="false" data-n="1">1 signal</button>

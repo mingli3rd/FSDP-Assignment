@@ -1,4 +1,4 @@
-// Mobile banking demo (extension screens E1-E10), served on its own port.
+// Mobile banking app with SpellBreak inside (screens E1-E10), served on its own port.
 //   http://localhost:4000   <- mobile app
 //   http://localhost:3000   <- API + SpellBreak platform (app.js)
 //
@@ -45,6 +45,6 @@ mobile.use("/api", (req, res) => {
 mobile.use(express.static(path.join(__dirname, "..", "mobile")));
 
 mobile.listen(MOBILE_PORT, () => {
-  console.log(`Mobile banking demo running on port ${MOBILE_PORT}`);
+  console.log(`Mobile banking app running on port ${MOBILE_PORT}`);
   console.log(`→ http://localhost:${MOBILE_PORT}`);
 });

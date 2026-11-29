@@ -26,6 +26,12 @@ const caseController = require("./controllers/caseController");
 
 // SCRUM-28: known AI-scam library
 const scamTypeController = require("./controllers/scamTypeController");
+
+// SCRUM-19: Smart Pause on transfers
+const transferController = require("./controllers/transferController");
+const { validateTransfer, validateDecision, validateTransferId } = require("./middlewares/transferValidation");
+const settingsController = require("./controllers/settingsController");
+const { validateSettings } = require("./middlewares/settingsValidation");
 const { validateCreateCase, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
 
 const app = express();
@@ -66,6 +72,17 @@ app.get("/api/checks/:id", verifyToken, requireCustomer, checkController.getChec
 // SCRUM-28: the known AI-scam library that every check is matched against
 app.get("/api/scam-types", scamTypeController.getScamTypes);
 
+// ===================== SMART PAUSE (SCRUM-19) =====================
+// Simulated bank account and transfers. The server checks each transfer against the
+// account's own history and pauses it only when the warning signs stack up.
+app.get("/api/account", verifyToken, requireCustomer, transferController.getAccount);
+app.post("/api/transfers/check", verifyToken, requireCustomer, validateTransfer, transferController.checkTransfer);
+app.post("/api/transfers", verifyToken, requireCustomer, validateTransfer, transferController.createTransfer);
+app.post("/api/transfers/:id/decision", verifyToken, requireCustomer, validateTransferId, validateDecision, transferController.decideTransfer);
+// The customer's extension settings (on/off, features, how many signals before Smart Pause steps in)
+app.get("/api/settings", verifyToken, requireCustomer, settingsController.getSettings);
+app.put("/api/settings", verifyToken, requireCustomer, validateSettings, settingsController.updateSettings);
+
 // ===================== CASE ROUTES (customer) =====================
 // SCRUM-26 one-tap report: saves a case for OCBC staff to triage
 app.post("/api/cases", verifyToken, requireCustomer, validateCreateCase, caseController.createCase);
@@ -88,4 +105,4 @@ process.on("SIGINT", async () => {
   await sql.close();
   console.log("Database connections closed");
   process.exit(0);
-});
+});

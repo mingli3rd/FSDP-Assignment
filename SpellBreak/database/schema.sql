@@ -57,6 +57,39 @@ CREATE TABLE Transfers (
     created_at       DATETIME2     NOT NULL DEFAULT SYSDATETIME()
 );
 
+-- SCRUM-19: one simulated bank account per customer (fake balances only)
+CREATE TABLE BankAccounts (
+    user_id       INT           NOT NULL PRIMARY KEY REFERENCES Users(id),
+    account_name  VARCHAR(50)   NOT NULL DEFAULT '360 Account',
+    balance       DECIMAL(12,2) NOT NULL CHECK (balance >= 0),
+    created_at    DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
+
+-- SCRUM-19: payees a customer has added (fake account numbers only)
+CREATE TABLE SavedPayees (
+    id             INT IDENTITY(1,1) PRIMARY KEY,
+    user_id        INT          NOT NULL REFERENCES Users(id),
+    payee_name     VARCHAR(100) NOT NULL,
+    payee_account  VARCHAR(50)  NOT NULL,
+    added_at       DATETIME2    NOT NULL DEFAULT SYSDATETIME()
+);
+CREATE INDEX IX_SavedPayees_user ON SavedPayees (user_id);
+CREATE INDEX IX_Transfers_user_created ON Transfers (user_id, created_at DESC);
+
+-- SCRUM-19: each customer's SpellBreak extension settings
+CREATE TABLE ExtensionSettings (
+    user_id           INT       NOT NULL PRIMARY KEY REFERENCES Users(id),
+    extension_on      BIT       NOT NULL DEFAULT 0,   -- the customer turned the extension on
+    smart_pause       BIT       NOT NULL DEFAULT 1,
+    payment_check     BIT       NOT NULL DEFAULT 1,   -- "Verify first" inside payments
+    qr_check          BIT       NOT NULL DEFAULT 1,
+    login_guard       BIT       NOT NULL DEFAULT 1,
+    statement_shield  BIT       NOT NULL DEFAULT 1,
+    second_session    BIT       NOT NULL DEFAULT 0,
+    pause_threshold   TINYINT   NOT NULL DEFAULT 2 CHECK (pause_threshold BETWEEN 1 AND 3),
+    updated_at        DATETIME2 NOT NULL DEFAULT SYSDATETIME()
+);
+
 -- Smart Pause: every time a transfer is interrupted, and what the user did
 CREATE TABLE PauseEvents (
     id              INT IDENTITY(1,1) PRIMARY KEY,
