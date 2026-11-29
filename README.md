@@ -26,7 +26,8 @@ Status: **Live** = runs on the backend and database. **Prototype** = working scr
 | Chat with Ollie | Ollie, the owl mascot, answers scam questions | Prototype |
 | Reports | Choose what evidence to include, send the case to OCBC, or download a case summary for a police report | Live |
 | Extension settings | Choose which features are on and how many warning signs trigger a Smart Pause | Prototype |
-| Employee Triage Dashboard | Staff view of reported cases sorted by risk and amount, with case details and actions | Live |
+| Employee Triage Dashboard | Staff view of reported cases, open cases first with the largest amount at stake on top, filtered by status, with case details, actions and an audit trail | Live |
+| Staff Analytics | Dashboard across all reported cases: weekly reports, money at stake, confirmed scams, time to triage, a trend you can switch between the last 30 days and month by month, money at stake by scam type, how long open cases have waited, cases that need attention, and the most common red flags | Live |
 
 ### Mobile banking demo (http://localhost:4000)
 
@@ -108,6 +109,7 @@ npm install
 
    - If your FSDP database was made with a `schema.sql` from **before** the triage dashboard was added, run `SpellBreak/database/migrations/scrum25_triage_cases.sql` once. It adds the columns the dashboard uses to `Cases`. A fresh setup from the current `schema.sql` doesn't need it.
    - Run `SpellBreak/database/migrations/scrum25_triage_cases_seed.sql` to load the synthetic sample cases. It only inserts when the `Cases` table is empty.
+   - Optional, for realistic demo data: run `SpellBreak/database/migrations/scrum25_analytics_demo_seed.sql`. It adds about 220 synthetic cases over the last 60 days, from 42 synthetic customers, handled by 4 synthetic triage officers, each with a full audit trail. It is safe to run again, and `scrum25_analytics_demo_remove.sql` takes it all out.
 
 ### 4. Create the `.env` file
 
@@ -172,7 +174,7 @@ If a page still looks old after an update, press **Ctrl + F5** to reload without
 2. Go to **Quick Scam Check**, keep the sample SMS and click **Check with Spellbreak**. This runs the live AI.
 3. Open the **Voice or video** tab to see the deepfake video-call demo (or go to http://localhost:3000/scam-check.html?mode=video).
 4. Open http://localhost:4000 and follow **Deepfake boss on a video call** to see Smart Pause stop the payment.
-5. Log out and log in as the demo staff account to see the Employee Triage Dashboard.
+5. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
 
 ---
 
@@ -183,7 +185,7 @@ Created by `npm run seed:demo`. These are synthetic accounts for testing only.
 | Role | Email | Password | Opens |
 |---|---|---|---|
 | Customer | `alex.lim@spellbreak.test` | `Demo@1234` | Home page; can run live AI checks |
-| OCBC staff | `nur.aisyah@spellbreak.test` | `Staff@1234` | Employee Triage Dashboard |
+| OCBC staff | `nur.aisyah@spellbreak.test` | `Staff@1234` | Employee Triage Dashboard and Analytics |
 
 You can also make your own account on the **Register** page; new accounts are customers. To turn an account into a staff account, run in SSMS:
 

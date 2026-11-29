@@ -84,6 +84,26 @@
               <button type="button" class="chip" aria-pressed="false">Video call</button>
             </div>
 
+            <!-- SCRUM-56: optional, lets SpellBreak check if the message names the person you're paying -->
+            <details class="pay-ctx" id="payCtx">
+              <summary>About to pay someone? Add their details (optional)</summary>
+              <p class="muted small">SpellBreak checks if the message mentions the account you're paying. This is a strong scam sign.</p>
+              <div class="pay-grid">
+                <div class="field">
+                  <label for="payeeName">Payee name</label>
+                  <input class="input" id="payeeName" maxlength="100" placeholder="e.g. Apex Trading Pte Ltd" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label for="payeeAccount">Account or phone</label>
+                  <input class="input" id="payeeAccount" maxlength="40" inputmode="numeric" placeholder="e.g. 551-229-1001" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label for="payAmount">Amount (S$)</label>
+                  <input class="input" id="payAmount" type="number" min="0" step="0.01" placeholder="e.g. 4800" />
+                </div>
+              </div>
+            </details>
+
             <div class="form-foot">
               <p class="muted small">The demo uses synthetic samples only. Ollie never replies to the sender.</p>
               <button class="btn btn-primary btn-lg" type="submit" id="checkBtn">Check with Spellbreak</button>

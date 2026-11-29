@@ -150,6 +150,16 @@ async function checkWithApi({ text, file }) {
     if (text && mode === "text") body.append("text", text);
     if (file) body.append("file", file);
 
+    // SCRUM-56: the payment the customer is about to make, if they filled it in
+    const payeeName = document.getElementById("payeeName").value.trim();
+    const payeeAccount = document.getElementById("payeeAccount").value.trim();
+    const amount = document.getElementById("payAmount").value.trim();
+    if (payeeName || payeeAccount) {
+      body.append("payee_name", payeeName);
+      body.append("payee_account", payeeAccount);
+      if (amount) body.append("amount", amount);
+    }
+
     const response = await fetch(`${apiBaseUrl}/api/checks`, { method: "POST", credentials: "include", body });
     const data = await response.json().catch(() => ({}));
     return { ok: response.ok, status: response.status, data, error: data.error };
@@ -161,6 +171,10 @@ async function checkWithApi({ text, file }) {
 // Ollie's tip, based on what THIS message actually does (not just the risk level).
 // Checked in order: the most dangerous thing in the message decides the tip.
 function tipFromResult(final) {
+  const fired = (final.risk && final.risk.rules) || [];
+  if (fired.includes("payee_match")) {
+    return "Stop. This message names the account you’re about to pay. Don’t send the money until you’ve checked with them on a number you already have.";
+  }
   if (final.level === "no_common_signs") {
     return "I didn’t find common scam signs. If they later ask for money, codes or your details, check again.";
   }
@@ -225,6 +239,7 @@ function fromApi(final) {
       .filter(Boolean)
       .join(" ") || null,
     safe_actions: final.safe_actions,
+    reasons: final.risk ? final.risk.reasons : [], // SCRUM-56: why SpellBreak decided this
   };
 }
 
@@ -320,6 +335,12 @@ function renderResult(r, demoReason) {
     ? `<p class="section-label">AI signs</p><ul class="ai-signs">${r.ai_generated_signs.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>`
     : "";
 
+  // SCRUM-56: the reasons behind the result, in plain words
+  const why = (r.reasons || []).length
+    ? `<p class="section-label">${level.key === "clear" ? "What SpellBreak checked" : "Why SpellBreak flagged this"}</p>
+       <ul class="why ${level.key}">${r.reasons.map((x) => `<li>${icon(level.key === "clear" ? "check" : "alert")}<span>${escapeHtml(x)}</span></li>`).join("")}</ul>`
+    : "";
+
   const next = r.what_next ? `<p class="section-label">${r.what_next_label || "What usually happens next"}</p><p class="next-text">${escapeHtml(r.what_next)}</p>` : "";
 
   const actions = r.safe_actions
@@ -334,6 +355,7 @@ function renderResult(r, demoReason) {
     <div class="result-main">
       ${verdictHtml(level.key, r.confidence)}
       ${meterHtml(level.key)}
+      ${why}
       ${tricks}
       ${aiSigns}
       ${next}

@@ -15,13 +15,21 @@ async function createCheck({ userId, mediaType, source, maskedText, result }) {
     request.input("media_type", sql.VarChar, mediaType);
     request.input("source", sql.VarChar, source || null);
     request.input("transcript", sql.NVarChar, maskedText || null);
-    request.input("ai_score", sql.Decimal(5, 2), Math.round(result.confidence * 10000) / 100); // confidence as 0-100
+    // ai_score = the final 0-100 risk score from the rules (SCRUM-56); the AI's own confidence goes in explanation
+    const score = result.risk ? result.risk.score : Math.round(result.confidence * 100);
+    request.input("ai_score", sql.Decimal(5, 2), score);
     request.input("risk_level", sql.VarChar, RISK_LEVEL[result.level]);
     request.input("scam_type", sql.VarChar, result.scam_type);
     request.input(
       "signals",
       sql.NVarChar,
-      JSON.stringify({ tricks: result.tricks, extracted: result.extracted, ai_indicators: result.ai_indicators })
+      JSON.stringify({
+        tricks: result.tricks,
+        extracted: result.extracted,
+        ai_indicators: result.ai_indicators,
+        risk_rules: result.risk ? result.risk.rules : [],
+        risk_reasons: result.risk ? result.risk.reasons : [],
+      })
     );
     request.input(
       "explanation",
@@ -30,6 +38,7 @@ async function createCheck({ userId, mediaType, source, maskedText, result }) {
         claimed_identity: result.claimed_identity,
         requested_action: result.requested_action,
         safe_actions: result.safe_actions,
+        confidence: result.confidence,
       })
     );
 
@@ -57,7 +66,7 @@ function rowToCheck(row) {
     created_at: row.created_at,
     result: {
       level: LEVEL_FROM_RISK[row.risk_level],
-      confidence: row.ai_score === null ? null : Number(row.ai_score) / 100,
+      confidence: typeof explanation.confidence === "number" ? explanation.confidence : null,
       claimed_identity: explanation.claimed_identity || "",
       requested_action: explanation.requested_action || "",
       tricks: signals.tricks || [],
@@ -65,6 +74,11 @@ function rowToCheck(row) {
       scam_type: row.scam_type,
       ai_indicators: signals.ai_indicators || {},
       safe_actions: explanation.safe_actions || [],
+      risk: {
+        score: row.ai_score === null ? null : Number(row.ai_score),
+        rules: signals.risk_rules || [],
+        reasons: signals.risk_reasons || [],
+      },
     },
   };
 }

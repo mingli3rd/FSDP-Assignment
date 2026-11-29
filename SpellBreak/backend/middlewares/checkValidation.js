@@ -17,6 +17,20 @@ const checkSchema = Joi.object({
     }),
     otherwise: Joi.string().max(1000).allow("").optional(), // optional note with an image
   }),
+  // Optional: the payment the customer is about to make (SCRUM-56 payee match)
+  payee_name: Joi.string().trim().max(100).allow("").optional().messages({
+    "string.max": "Payee name must be under 100 characters.",
+  }),
+  payee_account: Joi.string()
+    .trim()
+    .max(40)
+    .pattern(/^[0-9+\s()-]*$/)
+    .allow("")
+    .optional()
+    .messages({ "string.pattern.base": "Payee account or phone can only have numbers, spaces and dashes." }),
+  amount: Joi.number().min(0).max(10000000).allow("").optional().messages({
+    "number.base": "Amount must be a number.",
+  }),
 });
 
 function validateCheck(req, res, next) {

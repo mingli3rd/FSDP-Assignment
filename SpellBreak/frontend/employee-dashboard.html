@@ -19,7 +19,7 @@
         <div class="triage-head">
           <div class="page-head" style="margin-bottom:0">
             <h1>Reported cases</h1>
-            <p>Sorted by risk level and amount at stake. Review the evidence before you release or block anything.</p>
+            <p>Open cases first, with the largest amount at stake on top. Review the evidence before you release or block anything.</p>
           </div>
           <label class="search">
             <span class="sr-only">Search cases</span>
@@ -30,7 +30,7 @@
 
         <div class="kpis">
           <div class="kpi"><span>Open cases</span><strong class="num" id="kpiOpen">-</strong></div>
-          <div class="kpi alert"><span>High risk (open)</span><strong class="num" id="kpiHigh">-</strong></div>
+          <div class="kpi alert"><span>Escalated</span><strong class="num" id="kpiEscalated">-</strong></div>
           <div class="kpi"><span>Amount at stake</span><strong class="num" id="kpiAmount">-</strong></div>
           <div class="kpi"><span>Median time to triage</span><strong class="num" id="kpiTriage">-</strong></div>
         </div>
@@ -39,15 +39,16 @@
         <div class="triage-layout">
           <section class="panel table-panel" aria-labelledby="tableTitle">
             <h2 class="sr-only" id="tableTitle">Cases</h2>
-            <div class="segmented" role="tablist" aria-label="Filter by risk" id="riskFilter">
-              <button type="button" role="tab" aria-selected="true" data-risk="all">All</button>
-              <button type="button" role="tab" aria-selected="false" data-risk="high">High</button>
-              <button type="button" role="tab" aria-selected="false" data-risk="med">Medium</button>
-              <button type="button" role="tab" aria-selected="false" data-risk="low">Low</button>
+            <div class="segmented" role="tablist" aria-label="Filter by status" id="statusFilter">
+              <button type="button" role="tab" aria-selected="true" data-status="all">All</button>
+              <button type="button" role="tab" aria-selected="false" data-status="new">New</button>
+              <button type="button" role="tab" aria-selected="false" data-status="in_review">In review</button>
+              <button type="button" role="tab" aria-selected="false" data-status="escalated">Escalated</button>
+              <button type="button" role="tab" aria-selected="false" data-status="closed">Closed</button>
             </div>
             <div class="table-wrap">
               <table class="cases">
-                <thead><tr><th scope="col">Case</th><th scope="col">Scam type</th><th scope="col">Risk</th><th scope="col" class="right">Amount</th><th scope="col">Status</th></tr></thead>
+                <thead><tr><th scope="col">Case</th><th scope="col">Scam type</th><th scope="col" class="right">Amount</th><th scope="col">Status</th></tr></thead>
                 <tbody id="caseRows"></tbody>
               </table>
             </div>
@@ -61,7 +62,6 @@
 
   <script src="js/main.js"></script>
   <script src="js/app.js"></script>
-  <script src="js/risk.js"></script>
   <script src="js/triage.js"></script>
 </body>
 </html>
