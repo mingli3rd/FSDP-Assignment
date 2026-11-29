@@ -2,7 +2,7 @@
 // The library is read from the real migration file, so these tests check the real data.
 const fs = require("fs");
 const path = require("path");
-const { matchScamType, attachMatch, channelOf, hasWord } = require("../../services/scamLibrary");
+const { matchScamType, attachMatch, channelOf, hasWord, nameFor } = require("../../services/scamLibrary");
 const { SCAM_TYPES } = require("../../services/ai/scamSchema");
 
 function loadLibraryFromMigration() {
@@ -184,5 +184,14 @@ describe("attachMatch", () => {
     const r = result({ scam_type: "job_scam" });
     await attachMatch(r, {}, async () => { throw new Error("database down"); });
     expect(r.match).toBe(null);
+  });
+});
+
+describe("nameFor (SCRUM-26)", () => {
+  test("gives the library name for a code, or null", async () => {
+    expect(await nameFor("job_scam", async () => LIBRARY)).toBe("Job scam");
+    expect(await nameFor("not_a_type", async () => LIBRARY)).toBe(null);
+    expect(await nameFor(null, async () => LIBRARY)).toBe(null);
+    expect(await nameFor("job_scam", async () => { throw new Error("db down"); })).toBe(null);
   });
 });

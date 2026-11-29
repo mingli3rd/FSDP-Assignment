@@ -25,7 +25,7 @@ Status: **Live** = runs on the backend and database. **Prototype** = working scr
 | Call Context Check | 4 quick taps about a suspicious call, matched against known AI-scam patterns | Prototype |
 | Verify with OCBC | One-time code a real OCBC officer can read back, safe call-back channels, and "verify the requester" for boss or family money requests | Prototype |
 | Chat with Ollie | Ollie, the owl mascot, answers scam questions | Prototype |
-| Reports | Choose what evidence to include, send the case to OCBC, or download a case summary for a police report | Live |
+| Reports | **Report to OCBC** from any flagged check (Quick Scam Check or the phone). The server builds the case from the saved check (risk score, scam type, red flags), so they can't be changed in the browser; the customer only chooses which evidence to send, and can add a note and the money at stake. The Reports page lists your reports with their status in plain words, what happened (the check, any paused transfer, OCBC's steps), and a summary to print or copy for a police report. Staff notes stay internal. | Live |
 | Extension settings | Choose which features are on and how many warning signs trigger a Smart Pause | Prototype |
 | Employee Triage Dashboard | Staff view of reported cases, open cases first with the largest amount at stake on top, filtered by status, with case details, actions and an audit trail | Live |
 | Staff Analytics | Dashboard across all reported cases: weekly reports, money at stake, confirmed scams, time to triage, a trend you can switch between the last 30 days and month by month, money at stake by scam type, how long open cases have waited, cases that need attention, and the most common red flags | Live |

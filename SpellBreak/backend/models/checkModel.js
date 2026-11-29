@@ -70,6 +70,7 @@ function rowToCheck(row) {
     source: row.source,
     text: row.transcript,
     created_at: row.created_at,
+    deepfake: signals.deepfake || null, // SCRUM-55: scores only
     result: {
       level: LEVEL_FROM_RISK[row.risk_level],
       confidence: typeof explanation.confidence === "number" ? explanation.confidence : null,

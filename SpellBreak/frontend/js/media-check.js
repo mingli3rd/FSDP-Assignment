@@ -105,7 +105,10 @@ function realScanHtml(data, tip) {
     .map((t) => `<li><div><strong>${escapeHtml(t.name)}</strong>${t.quote ? `<span>“${escapeHtml(t.quote)}”</span>` : ""}</div></li>`)
     .join("");
 
-  const actions = (final.safe_actions || [])
+  // A saved, flagged check can always be reported to OCBC (SCRUM-26)
+  const safeActions = [...(final.safe_actions || [])];
+  if (data.checkId && levelKey !== "clear" && !safeActions.some((a) => /report/i.test(a))) safeActions.push("Report to OCBC");
+  const actions = safeActions
     .map((a, i) => `<button type="button" class="btn ${i === 0 && levelKey !== "clear" ? "btn-primary" : "btn-secondary"}" data-action="${escapeHtml(a)}">${icon(safeActionIcon(a))}<span>${escapeHtml(a)}</span></button>`)
     .join("");
 

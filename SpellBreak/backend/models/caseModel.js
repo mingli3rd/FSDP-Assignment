@@ -3,7 +3,7 @@ const dbConfig = require("../dbConfig");
 
 // A case with the reporter's and the handling employee's names
 const CASE_SELECT = `
-  SELECT c.id, c.reporter_id, c.assigned_to, c.status, c.priority, c.summary, c.risk_score, c.amount,
+  SELECT c.id, c.reporter_id, c.assigned_to, c.check_id, c.transfer_id, c.status, c.priority, c.summary, c.risk_score, c.amount,
          c.amount_note, c.scam_type, c.looks_like, c.source, c.evidence, c.signals, c.resolution,
          c.created_at, c.updated_at, r.name AS reporter_name, a.name AS assignee_name
   FROM Cases c
@@ -39,12 +39,13 @@ async function createCase(reporterId, data, priority) {
     insertCase.input("source", sql.NVarChar(100), data.source);
     insertCase.input("evidence", sql.NVarChar(sql.MAX), data.evidence);
     insertCase.input("signals", sql.NVarChar(sql.MAX), JSON.stringify(data.signals || []));
+    insertCase.input("check_id", sql.Int, data.check_id || null); // SCRUM-26: the check it was reported from
 
     const created = await insertCase.query(`
-      INSERT INTO Cases (reporter_id, status, priority, summary, risk_score, amount, amount_note,
+      INSERT INTO Cases (reporter_id, check_id, status, priority, summary, risk_score, amount, amount_note,
                          scam_type, looks_like, source, evidence, signals)
       OUTPUT INSERTED.id
-      VALUES (@reporter_id, 'new', @priority, @summary, @risk_score, @amount, @amount_note,
+      VALUES (@reporter_id, @check_id, 'new', @priority, @summary, @risk_score, @amount, @amount_note,
               @scam_type, @looks_like, @source, @evidence, @signals)
     `);
     const caseId = created.recordset[0].id;
@@ -187,8 +188,82 @@ async function applyAction(caseId, employeeId, plan) {
   }
 }
 
+// ---------- SCRUM-26: the customer's own cases ----------
+
+// The case already made from this check, if the customer reported it before
+async function getCaseIdForCheck(checkId, reporterId) {
+  try {
+    const connection = await sql.connect(dbConfig);
+    const request = connection.request();
+    request.input("check_id", sql.Int, checkId);
+    request.input("reporter_id", sql.Int, reporterId);
+    const result = await request.query(`
+      SELECT TOP 1 id FROM Cases WHERE check_id = @check_id AND reporter_id = @reporter_id ORDER BY id;
+    `);
+    return result.recordset[0] ? result.recordset[0].id : null;
+  } catch (error) {
+    console.error("Database error:", error);
+    throw error;
+  }
+}
+
+async function listCasesByReporter(reporterId) {
+  try {
+    const connection = await sql.connect(dbConfig);
+    const request = connection.request();
+    request.input("reporter_id", sql.Int, reporterId);
+    const result = await request.query(`${CASE_SELECT} WHERE c.reporter_id = @reporter_id ORDER BY c.created_at DESC, c.id DESC`);
+    return result.recordset;
+  } catch (error) {
+    console.error("Database error:", error);
+    throw error;
+  }
+}
+
+// One of the customer's own cases, or null
+async function getCaseForReporter(id, reporterId) {
+  try {
+    const connection = await sql.connect(dbConfig);
+    const request = connection.request();
+    request.input("id", sql.Int, id);
+    request.input("reporter_id", sql.Int, reporterId);
+    const result = await request.query(`${CASE_SELECT} WHERE c.id = @id AND c.reporter_id = @reporter_id`);
+    return result.recordset[0] || null;
+  } catch (error) {
+    console.error("Database error:", error);
+    throw error;
+  }
+}
+
+// What happened before the report: the check and, if any, the paused transfer
+async function getCaseTimelineSources(caseId) {
+  try {
+    const connection = await sql.connect(dbConfig);
+    const request = connection.request();
+    request.input("id", sql.Int, caseId);
+    const result = await request.query(`
+      SELECT ch.created_at AS check_at, ch.media_type, ch.risk_level,
+             t.amount AS transfer_amount, t.payee_name,
+             p.paused_at, p.user_action, p.resolved_at
+      FROM Cases c
+      LEFT JOIN ContentChecks ch ON ch.id = c.check_id
+      LEFT JOIN Transfers t ON t.id = c.transfer_id
+      LEFT JOIN PauseEvents p ON p.id = (SELECT MAX(id) FROM PauseEvents WHERE transfer_id = t.id)
+      WHERE c.id = @id;
+    `);
+    return result.recordset[0] || {};
+  } catch (error) {
+    console.error("Database error:", error);
+    throw error;
+  }
+}
+
 module.exports = {
   createCase,
+  getCaseIdForCheck,
+  listCasesByReporter,
+  getCaseForReporter,
+  getCaseTimelineSources,
   listCases,
   getTriageSeconds,
   getCaseById,

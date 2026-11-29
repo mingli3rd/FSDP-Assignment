@@ -110,6 +110,7 @@ async function runRealScan(file) {
     return;
   }
 
+  currentCheckId = data.checkId || null;
   resultBody.innerHTML = realScanHtml(data, tipFromResult(data.final));
   renderOllieTips();
   resultBody.querySelectorAll("[data-action]").forEach((btn) => btn.addEventListener("click", () => doAction(btn.dataset.action)));
@@ -145,6 +146,7 @@ form.addEventListener("submit", async (event) => {
   const api = await checkWithApi({ text, file });
   let result;
   let demoReason = null;
+  currentCheckId = api.ok ? api.data.checkId || null : null;
   if (api.ok) {
     result = fromApi(api.data.final);
   } else {
@@ -369,7 +371,10 @@ function renderResult(r, demoReason) {
 
   const next = r.what_next ? `<p class="section-label">${r.what_next_label || "What usually happens next"}</p><p class="next-text">${escapeHtml(r.what_next)}</p>` : "";
 
-  const actions = r.safe_actions
+  // A saved, flagged check can always be reported to OCBC (SCRUM-26)
+  const safeActions = [...r.safe_actions];
+  if (!demoReason && currentCheckId && level.key !== "clear" && !safeActions.some((a) => /report/i.test(a))) safeActions.push("Report to OCBC");
+  const actions = safeActions
     .map((a, i) => {
       const cls = i === 0 && level.key !== "clear" ? "btn btn-primary" : "btn btn-secondary";
       return `<button type="button" class="${cls}" data-action="${escapeHtml(a)}">${icon(safeActionIcon(a))}<span>${escapeHtml(a)}</span></button>`;
@@ -407,8 +412,11 @@ function renderResult(r, demoReason) {
   }
 }
 
+// The saved check on screen (SCRUM-26: "Report" opens a report built from it)
+let currentCheckId = null;
+
 function doAction(action) {
-  if (/report/i.test(action)) window.location.href = "report.html";
+  if (/report/i.test(action)) window.location.href = currentCheckId ? `report.html?check=${currentCheckId}` : "report.html";
   else if (/call|verify|hotline/i.test(action)) window.location.href = "verify.html";
   else if (/freeze/i.test(action)) showToast("Card freeze requested. OCBC will confirm by SMS (demo).");
   else showToast("Noted");
