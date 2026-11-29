@@ -20,7 +20,7 @@ Status: **Live** = runs on the backend and database. **Prototype** = working scr
 | Quick Scam Check: text, link or screenshot | A multi-agent AI (text agent + image agent) checks the content and returns one of three results: **Likely scam**, **Some scam signs** or **No common scam signs** (never "Safe"), with the tricks it found, AI signs and safe next steps. Red flags are underlined in the message. | Live (when logged in as a customer) |
 | Privacy protection | Card numbers, NRIC/FIN numbers and OTPs are masked **before** anything is sent to the AI. Content is wrapped so instructions hidden inside a scam can't take over the AI. Only masked text is saved; uploaded images are not stored. | Live |
 | Check history | Every check is saved to the `ContentChecks` table (`GET /api/checks/mine`) | Live |
-| Quick Scam Check: voice or video | Deepfake video-call demo: a fake "boss" asks for an urgent S$4,800 payment. Shows the face, voice and text agents running, then flagged moments, voice signs and the scam tricks. | Prototype |
+| Quick Scam Check: voice or video | Upload a video call or voice note (up to 25 MB and 2 minutes). SpellBreak takes 6 frames and checks each one for face swaps and AI-made pictures with **Sightengine**, writes down what was said (Whisper) and checks it for scam tricks, then shows the result with the frames it checked and the reasons. Each file is scanned once and the answer is cached. The recording is deleted straight after the check. | Live (when logged in as a customer) |
 | Call Context Check | 4 quick taps about a suspicious call, matched against known AI-scam patterns | Prototype |
 | Verify with OCBC | One-time code a real OCBC officer can read back, safe call-back channels, and "verify the requester" for boss or family money requests | Prototype |
 | Chat with Ollie | Ollie, the owl mascot, answers scam questions | Prototype |
@@ -66,6 +66,7 @@ All mobile screens are **Prototype**.
 - **Microsoft SQL Server** 2019 or newer (the free Express or Developer edition is fine), with **SQL Server Management Studio (SSMS)**.
 - **Git**
 - **An OpenAI API key** for the live AI check. Without one, you can run in mock mode (see step 4).
+- **A free Sightengine account** for the deepfake scan (https://sightengine.com). Without one, you can run in mock mode (see step 4).
 
 ---
 
@@ -83,6 +84,8 @@ cd FSDP-Assignment/SpellBreak/backend
 ```bash
 npm install
 ```
+
+This also downloads `ffmpeg-static`, which the deepfake scan uses to take frames and sound out of videos. You don't need to install ffmpeg yourself.
 
 ### 3. Set up SQL Server
 
@@ -111,6 +114,8 @@ npm install
    - Run `SpellBreak/database/migrations/scrum25_triage_cases_seed.sql` to load the synthetic sample cases. It only inserts when the `Cases` table is empty.
    - Optional, for realistic demo data: run `SpellBreak/database/migrations/scrum25_analytics_demo_seed.sql`. It adds about 220 synthetic cases over the last 60 days, from 42 synthetic customers, handled by 4 synthetic triage officers, each with a full audit trail. It is safe to run again, and `scrum25_analytics_demo_remove.sql` takes it all out.
 
+   For the deepfake scan: if your FSDP database was made with a `schema.sql` from **before** the deepfake scan was added, run `SpellBreak/database/migrations/scrum55_deepfake_cache.sql` once. It adds the `DeepfakeScans` table, which remembers each file's scan so the same file never uses up the free plan twice. It is safe to run again.
+
 ### 4. Create the `.env` file
 
 In `SpellBreak/backend`, copy `.env.example` to a new file named `.env`:
@@ -129,8 +134,10 @@ Then fill in your values:
 | `JWT_SECRET` | Any long random string |
 | `OPENAI_API_KEY` | Your OpenAI key |
 | `AI_MOCK` | `true` to test without a key (fake but predictable AI answers) |
+| `SIGHTENGINE_API_USER`, `SIGHTENGINE_API_SECRET` | From your Sightengine dashboard (API keys page) |
+| `DEEPFAKE_MOCK` | `true` to test the deepfake scan without Sightengine keys (fake but predictable scores) |
 
-`.env` is in `.gitignore`. **Never commit it, and never share your API key** in code, screenshots or chats.
+`.env` is in `.gitignore`. **Never commit it, and never share your API keys** in code, `.env.example`, screenshots or chats.
 
 ### 5. Create the demo accounts
 
@@ -139,6 +146,18 @@ npm run seed:demo
 ```
 
 This creates the two demo logins below. It is safe to run again.
+
+### 6. Check the deepfake scan (optional)
+
+```bash
+npm run deepfake:sample
+```
+
+This sends Sightengine's own sample picture to the scan and prints the scores. Add `-- --video` to also make a 12-second test video in `SpellBreak/backend/samples/` that you can upload on Quick Scam Check.
+
+**Only use synthetic or fictional recordings**, such as the provider's samples or videos the team made with fictional characters. Never upload real people's photos, videos or voices.
+
+The free Sightengine plan allows 2,000 operations a month (500 a day). Each picture uses a few operations (the script prints how many), so one video uses about 6 times that. A file that was already scanned uses none.
 
 ---
 
@@ -164,6 +183,7 @@ Other commands:
 |---|---|
 | `npm start` | Same servers without auto-restart |
 | `npm run mobile` | The mobile demo on its own (the API must already be running on port 3000) |
+| `npm run deepfake:sample` | Checks that the Sightengine deepfake scan works with the provider's sample picture (add `-- --video` for a test video) |
 | `npm run spike` | Runs the AI on the sample scam messages in `backend/spike/samples` and saves an accuracy report to `backend/spike/results` (needs an API key) |
 
 If a page still looks old after an update, press **Ctrl + F5** to reload without the browser cache.
@@ -172,7 +192,7 @@ If a page still looks old after an update, press **Ctrl + F5** to reload without
 
 1. Open http://localhost:3000/login.html and log in as the demo customer.
 2. Go to **Quick Scam Check**, keep the sample SMS and click **Check with Spellbreak**. This runs the live AI.
-3. Open the **Voice or video** tab to see the deepfake video-call demo (or go to http://localhost:3000/scam-check.html?mode=video).
+3. Open the **Voice or video** tab (or go to http://localhost:3000/scam-check.html?mode=video), upload the test video from step 6 and click **Check with Spellbreak** to run the deepfake scan.
 4. Open http://localhost:4000 and follow **Deepfake boss on a video call** to see Smart Pause stop the payment.
 5. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
 
@@ -205,9 +225,11 @@ SpellBreak/
 │   ├── dbConfig.js         reads the database settings from .env
 │   ├── controllers/        request and response handling
 │   ├── models/             all SQL queries (parameterised)
-│   ├── middlewares/        auth, Joi validation, image upload
+│   ├── middlewares/        auth, Joi validation, image and media upload
 │   ├── services/ai/        multi-agent AI: agents, prompts, privacy masking, result format
-│   ├── scripts/            seedDemoUsers.js
+│   ├── services/deepfake/  deepfake scan: Sightengine client, frame and sound extraction, scoring
+│   ├── services/riskRules.js  AI-scam rules and the final risk score with reasons
+│   ├── scripts/            seedDemoUsers.js, deepfakeSample.js
 │   └── spike/              AI accuracy test (samples + results)
 ├── database/
 │   ├── schema.sql          creates all tables

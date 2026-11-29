@@ -2,8 +2,8 @@
 // 1. Tries the real AI: POST /api/checks (to be built, returns the scamSchema JSON)
 // 2. If that route isn't there yet, runs a local demo check so the page still works.
 //    Demo results are labelled as such on screen.
-// 3. The "Voice or video" tab runs the deepfake video-call demo (js/deepfake-demo.js)
-//    until the deepfake scan service connects in Sprint 2.
+// 3. The "Voice or video" tab: the customer's own recording gets the real deepfake scan
+//    (POST /api/checks/media, SCRUM-35 + SCRUM-55), drawn by js/media-check.js.
 
 const form = document.getElementById("checkForm");
 const checkBtn = document.getElementById("checkBtn");
@@ -45,34 +45,24 @@ function wireFile(inputId, nameId) {
 const imageInput = wireFile("imageFile", "imageName");
 const mediaInput = wireFile("mediaFile", "mediaName");
 
-// ---------- Voice or video: the deepfake demo call (js/deepfake-demo.js) ----------
-const sampleCall = document.getElementById("sampleCall");
-const sampleBadge = document.getElementById("sampleBadge");
-document.getElementById("sampleThumb").innerHTML = sampleThumbHtml();
+// ---------- Voice or video ----------
+const callNote = document.getElementById("callNote");
 
-function useSample(on) {
-  sampleCall.setAttribute("aria-pressed", String(on));
-  sampleBadge.hidden = !on;
-  if (on) {
-    mediaInput.value = "";
-    document.getElementById("mediaName").hidden = true;
+// Picking a recording sets the source to "Video call" for videos
+mediaInput.addEventListener("change", () => {
+  const file = mediaInput.files[0];
+  if (file && file.type.startsWith("video/")) {
     sourceChips.forEach((c) => c.setAttribute("aria-pressed", String(c.textContent === "Video call")));
   }
-}
-sampleCall.addEventListener("click", () => useSample(true));
-mediaInput.addEventListener("change", () => useSample(!mediaInput.files[0]));
-
-// Opening the tab picks the demo call (unless they chose their own file)
-document.querySelector('[data-mode="voice"]').addEventListener("click", () => {
-  if (!mediaInput.files[0]) useSample(true);
 });
 
-// scam-check.html?mode=video opens straight on the deepfake demo
+// scam-check.html?mode=video opens straight on the Voice or video tab
 if (/^(video|voice)$/.test(new URLSearchParams(location.search).get("mode") || "")) {
   document.querySelector('[data-mode="voice"]').click();
 }
 
-function runVideoDemo() {
+// The real check of the customer's own recording (SCRUM-35, SCRUM-55)
+async function runRealScan(file) {
   checkBtn.disabled = true;
   checkBtn.textContent = "Ollie is checking…";
   resultEmpty.hidden = true;
@@ -80,12 +70,49 @@ function runVideoDemo() {
   if (window.matchMedia("(max-width: 1080px)").matches) {
     document.getElementById("result").scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  runDeepfakeScan(resultBody, () => {
-    resultBody.innerHTML = deepfakeResultHtml();
+  const progress = startScanProgress(resultBody, file.type.startsWith("video/"));
+
+  const body = new FormData();
+  body.append("file", file);
+  body.append("source", selectedSource());
+  body.append("note", callNote.value.trim());
+  const payeeName = document.getElementById("payeeName").value.trim();
+  const payeeAccount = document.getElementById("payeeAccount").value.trim();
+  const amount = document.getElementById("payAmount").value.trim();
+  if (payeeName || payeeAccount) {
+    body.append("payee_name", payeeName);
+    body.append("payee_account", payeeAccount);
+    if (amount) body.append("amount", amount);
+  }
+
+  let response = null;
+  let data = {};
+  try {
+    response = await fetch(`${apiBaseUrl}/api/checks/media`, { method: "POST", credentials: "include", body });
+    data = await response.json().catch(() => ({}));
+  } catch (error) {
+    response = null;
+  }
+  progress.stop();
+  checkBtn.disabled = false;
+  checkBtn.textContent = "Check again";
+
+  if (!response || !response.ok) {
+    const message = !response
+      ? "Couldn’t reach the server. Check that it’s running, then try again."
+      : response.status === 401
+        ? "Log in to check your recordings."
+        : response.status === 403
+          ? "Staff accounts can’t run customer checks."
+          : data.error || "Couldn’t check this recording. Please try another file.";
+    resultBody.innerHTML = `<div data-ollie>${escapeHtml(message)}</div>${response && response.status === 401 ? `<p style="margin-top:14px"><a class="btn btn-primary" href="login.html">Log in</a></p>` : ""}`;
     renderOllieTips();
-    checkBtn.disabled = false;
-    checkBtn.textContent = "Check again";
-  });
+    return;
+  }
+
+  resultBody.innerHTML = realScanHtml(data, tipFromResult(data.final));
+  renderOllieTips();
+  resultBody.querySelectorAll("[data-action]").forEach((btn) => btn.addEventListener("click", () => doAction(btn.dataset.action)));
 }
 
 // Going back to editing hides the highlighted preview
@@ -100,12 +127,10 @@ previewEl.addEventListener("click", (e) => {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  // Voice or video isn't on the API yet (SCRUM-35 / SCRUM-55), so this tab runs the deepfake demo
+  // Voice or video: the real scan of their recording
   if (mode === "voice") {
-    if (mediaInput.files[0]) {
-      return showToast("Checking your own recordings connects in Sprint 2. Pick the demo call to see how it works.");
-    }
-    return runVideoDemo();
+    if (mediaInput.files[0]) return runRealScan(mediaInput.files[0]);
+    return showToast("Choose a video or voice note to check.");
   }
 
   const text = messageEl.value.trim();

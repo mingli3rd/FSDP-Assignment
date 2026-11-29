@@ -10,7 +10,8 @@
     "docs": "node swagger.js",
     "spike": "node spike/runSpike.js",
     "mobile": "node --watch mobile-server.js",
-    "seed:demo": "node scripts/seedDemoUsers.js"
+    "seed:demo": "node scripts/seedDemoUsers.js",
+    "deepfake:sample": "node scripts/deepfakeSample.js"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +22,7 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
+    "ffmpeg-static": "^5.2.0",
     "joi": "^18.3.1",
     "jsonwebtoken": "^9.0.3",
     "mssql": "^12.7.13",

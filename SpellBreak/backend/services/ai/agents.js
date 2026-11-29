@@ -123,9 +123,11 @@ async function analyze(input) {
   const findings = await Promise.all(jobs); // agents run at the same time
   const combined = combineFindings(findings);
 
-  // SCRUM-56: rules on top of the AI. They only see the masked text, like the AI does.
+  // SCRUM-56: rules on top of the AI. They only see masked text, like the AI does:
+  // the message, the note, and what was said in a voice note or video (already masked by the voice agent).
+  const transcripts = findings.map((f) => f.transcript).filter(Boolean);
   const final = riskRules.applyRules(combined, {
-    text: [maskedText.text, maskedNote.text].filter(Boolean).join("\n"),
+    text: [maskedText.text, maskedNote.text, ...transcripts].filter(Boolean).join("\n"),
     payment: input.payment || null,
     deepfakeScore: input.extras && input.extras.deepfakeScore,
   });

@@ -7,7 +7,7 @@ const LEVEL_FROM_RISK = { high: "likely_scam", medium: "some_signs", low: "no_co
 
 // Save one check. Only the MASKED text is stored, never the original.
 // Uploaded images are not stored (media_url stays null) to keep personal data out of the database.
-async function createCheck({ userId, mediaType, source, maskedText, result }) {
+async function createCheck({ userId, mediaType, source, maskedText, result, deepfake = null }) {
   try {
     const connection = await sql.connect(dbConfig);
     const request = connection.request();
@@ -29,6 +29,10 @@ async function createCheck({ userId, mediaType, source, maskedText, result }) {
         ai_indicators: result.ai_indicators,
         risk_rules: result.risk ? result.risk.rules : [],
         risk_reasons: result.risk ? result.risk.reasons : [],
+        // SCRUM-55: deepfake scores only (never the media)
+        deepfake: deepfake
+          ? { provider: deepfake.provider, videoScore: deepfake.videoScore, videoLevel: deepfake.videoLevel, imageScore: deepfake.imageScore }
+          : null,
       })
     );
     request.input(
