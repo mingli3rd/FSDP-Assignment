@@ -33,6 +33,24 @@ const createCaseSchema = Joi.object({
   summary: Joi.string().trim().max(2000).allow("").optional(),
 });
 
+// SCRUM-26: POST /api/cases/from-check. The server builds the case from the check;
+// the customer only chooses what to include, and can add a note and the amount at stake.
+const caseFromCheckSchema = Joi.object({
+  check_id: Joi.number().integer().positive().required().messages({
+    "any.required": "Choose the check to report",
+    "number.base": "Choose the check to report",
+  }),
+  include: Joi.array().items(Joi.string().valid("result", "message", "links", "deepfake", "note")).unique().default(["result", "message", "links", "deepfake", "note"]),
+  note: Joi.string().trim().max(1000).allow("").default("").messages({
+    "string.max": "Your note is too long (max 1000 characters)",
+  }),
+  amount: Joi.number().min(0).max(10000000).precision(2).allow(null).default(null).messages({
+    "number.base": "Amount must be a number",
+    "number.min": "Amount cannot be negative",
+  }),
+  from: Joi.string().valid("website", "mobile", "smart_pause").default("website"),
+});
+
 // Validation schema for staff actions (POST /api/employee/cases/:id/actions)
 const caseActionSchema = Joi.object({
   action: Joi.string().valid("contact", "escalate", "mark_scam", "release", "note").required().messages({
@@ -74,8 +92,19 @@ function validateCaseId(req, res, next) {
   next();
 }
 
+function validateCaseFromCheck(req, res, next) {
+  const { error, value } = caseFromCheckSchema.validate(req.body, { abortEarly: false });
+  if (error) {
+    const errorMessage = error.details.map((d) => d.message).join(", ");
+    return res.status(400).json({ error: errorMessage });
+  }
+  req.body = value;
+  next();
+}
+
 module.exports = {
   validateCreateCase,
+  validateCaseFromCheck,
   validateCaseAction,
   validateCaseId,
 };

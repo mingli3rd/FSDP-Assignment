@@ -32,7 +32,7 @@ const transferController = require("./controllers/transferController");
 const { validateTransfer, validateDecision, validateTransferId } = require("./middlewares/transferValidation");
 const settingsController = require("./controllers/settingsController");
 const { validateSettings } = require("./middlewares/settingsValidation");
-const { validateCreateCase, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
+const { validateCaseFromCheck, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -84,8 +84,12 @@ app.get("/api/settings", verifyToken, requireCustomer, settingsController.getSet
 app.put("/api/settings", verifyToken, requireCustomer, validateSettings, settingsController.updateSettings);
 
 // ===================== CASE ROUTES (customer) =====================
-// SCRUM-26 one-tap report: saves a case for OCBC staff to triage
-app.post("/api/cases", verifyToken, requireCustomer, validateCreateCase, caseController.createCase);
+// SCRUM-26: report a check the customer ran. The server builds the case from the saved check, so the
+// risk score, scam type and red flags can't be sent from the browser. (The older POST /api/cases, which
+// took those from the browser, is no longer routed.) Then the customer follows their reports.
+app.post("/api/cases/from-check", verifyToken, requireCustomer, validateCaseFromCheck, caseController.createCaseFromCheck);
+app.get("/api/cases/mine", verifyToken, requireCustomer, caseController.listMyCases);
+app.get("/api/cases/:id", verifyToken, requireCustomer, validateCaseId, caseController.getMyCase);
 
 // ===================== EMPLOYEE TRIAGE ROUTES (SCRUM-25, SCRUM-27) =====================
 app.get("/api/employee/cases", verifyToken, requireEmployee, caseController.listCases);

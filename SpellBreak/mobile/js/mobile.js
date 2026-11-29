@@ -954,57 +954,27 @@ function resultHtml({ data }) {
     ${data.saved ? `<p class="small muted" style="text-align:center;margin-top:8px">Saved to your check history. Recordings are never kept.</p>` : ""}`;
 }
 
-// ---------- Report to OCBC (a real case for the triage team) ----------
-// The scam type staff see on the triage dashboard and Analytics
-const CASE_TYPES = {
-  voice_clone_family: "Impersonation",
-  voice_clone_bank: "Impersonation",
-  deepfake_executive: "Impersonation",
-  deepfake_government: "Impersonation",
-  deepfake_investment: "Investment",
-  ai_phishing_message: "Phishing",
-  ecommerce_scam: "E-commerce",
-  job_scam: "Job scam",
-  fake_friend_code: "Account access",
-};
-
+// ---------- Report to OCBC (a real case for the triage team, SCRUM-26) ----------
+// The server builds the case from the saved check (risk score, scam type, red flags),
+// so nothing here can change them. Card numbers, NRICs and codes were hidden when it was checked.
 async function reportCase(button) {
   const { data } = lastCheck;
-  const final = data.final;
-  const tricks = final.tricks || [];
-  const reasons = (final.risk && final.risk.reasons) || [];
-  // Only what SpellBreak found (already masked), never the customer's original message or file
-  const evidence = [
-    ...(pending ? pending.reasons.map((r) => `Smart Pause: ${r}`) : []),
-    ...reasons,
-    ...tricks.map((t) => `${t.name}${t.quote ? `: “${t.quote}”` : ""}`),
-    data.transcript ? `What was said: “${data.transcript}”` : "",
-  ]
-    .filter(Boolean)
-    .join("\n")
-    .slice(0, 4000);
-  const body = {
-    scam_type: CASE_TYPES[final.scam_type] || "Other",
-    looks_like: (final.match ? final.match.name : "Possible scam").slice(0, 150),
-    risk_score: final.risk ? final.risk.score : final.level === "likely_scam" ? 80 : 55,
-    amount: pending ? pending.amount : null,
-    amount_note: pending ? `${sgd(pending.amount)} to ${pending.isNew ? "new payee" : pending.payee_name}`.slice(0, 150) : "",
-    source: pending ? "Mobile app, Smart Pause" : "Mobile app, Verify first",
-    evidence: evidence || "Reported from a SpellBreak check.",
-    signals: [...new Set([...(pending && pending.isNew ? ["New payee"] : []), ...tricks.map((t) => t.name)])].slice(0, 10).map((x) => x.slice(0, 60)),
-    summary: [final.claimed_identity && `Claimed to be: ${final.claimed_identity}`, final.requested_action && `Asked for: ${final.requested_action}`]
-      .filter(Boolean)
-      .join(". ")
-      .slice(0, 2000),
-  };
+  if (!data.checkId) return toast("This check wasn’t saved, so it can’t be reported. Please check it again.");
   button.disabled = true;
-  const r = await api("/cases", { method: "POST", body });
+  const r = await api("/cases/from-check", {
+    method: "POST",
+    body: {
+      check_id: data.checkId,
+      amount: pending ? pending.amount : null,
+      from: pending ? "smart_pause" : "mobile",
+    },
+  });
   button.disabled = false;
   if (!r.ok) return toast(r.data.error || "Couldn’t send your report. Please try again.");
 
   const hadTransfer = Boolean(pending);
   // Cancels the paused transfer and links the case to it, so this payee counts as reported for other customers
-  if (hadTransfer && !(await decide("reported", { case_id: r.data.id, ...(data.checkId ? { check_id: data.checkId } : {}) }))) return;
+  if (hadTransfer && !(await decide("reported", { case_id: r.data.id, check_id: data.checkId }))) return;
   lastReport = { ref: r.data.ref, transferCancelled: hadTransfer };
   go("reported");
 }

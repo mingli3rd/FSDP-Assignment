@@ -104,6 +104,17 @@ async function getLibrary() {
   return cached;
 }
 
+// The library name for a scam type code (e.g. "Deepfake boss or manager"), or null
+async function nameFor(code, loadLibrary = getLibrary) {
+  if (!code) return null;
+  try {
+    const type = (await loadLibrary()).find((t) => t.code === code);
+    return type ? type.name : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 /**
  * Adds result.match. Never throws: if the library can't be loaded, the check still goes back without a match.
  * The matched type becomes the scam type when the AI could only say "other", or when the match is close
@@ -129,4 +140,5 @@ module.exports = {
   hasWord,
   matchScamType,
   attachMatch,
+  nameFor,
 };
