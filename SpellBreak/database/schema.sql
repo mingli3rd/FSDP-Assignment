@@ -168,3 +168,25 @@ CREATE TABLE ScamTypes (
     sort_order    INT           NOT NULL DEFAULT 0,
     updated_at    DATETIME2     NOT NULL DEFAULT SYSDATETIME()
 );
+
+-- SCRUM-49: every payment QR a customer scanned, what SpellBreak said, and what they did
+CREATE TABLE QrChecks (
+    id             INT IDENTITY(1,1) PRIMARY KEY,
+    user_id        INT           NOT NULL REFERENCES Users(id),
+    payload        NVARCHAR(1000) NOT NULL,      -- what the QR says (synthetic QR codes only)
+    qr_kind        VARCHAR(20)   NOT NULL,       -- paynow, website, invalid, other_payment, text
+    payee_type     VARCHAR(10)   NULL,           -- uen (registered business) or mobile (a person)
+    payee_account  VARCHAR(50)   NULL,           -- e.g. 'PayNow UEN 201912345K'
+    payee_name     VARCHAR(100)  NULL,
+    amount         DECIMAL(12,2) NULL,
+    purpose        VARCHAR(20)   NULL,           -- gov, charity, shop, person
+    verdict        VARCHAR(10)   NOT NULL,       -- stop, pause, gentle, ok, ask
+    verdict_code   VARCHAR(40)   NOT NULL,
+    protection_on  BIT           NOT NULL DEFAULT 1,
+    user_action    VARCHAR(20)   NULL CHECK (user_action IN ('paid', 'cancelled', 'reported')),
+    transfer_id    INT           NULL REFERENCES Transfers(id),
+    case_id        INT           NULL REFERENCES Cases(id),
+    created_at     DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
+    decided_at     DATETIME2     NULL
+);
+CREATE INDEX IX_QrChecks_payee ON QrChecks (payee_account);

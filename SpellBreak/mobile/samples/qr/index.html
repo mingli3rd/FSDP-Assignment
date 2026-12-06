@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test QR codes - SpellBreak</title>
+  <style>
+    body { margin: 0; padding: 32px 24px 48px; font-family: Figtree, system-ui, sans-serif; background: #f4f5f7; color: #15171c; }
+    main { max-width: 1080px; margin: 0 auto; }
+    h1 { margin: 0; font-size: 1.8rem; }
+    .intro { max-width: 62ch; color: #3d4350; line-height: 1.55; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; margin-top: 24px; }
+    figure { margin: 0; padding: 18px; background: #fff; border: 1px solid #e3e5ea; border-radius: 16px; }
+    img { width: 100%; max-width: 240px; display: block; margin: 0 auto 12px; image-rendering: pixelated; }
+    figcaption strong { display: block; font-size: 1.05rem; }
+    figcaption p { margin: 6px 0 0; color: #3d4350; font-size: 0.93rem; line-height: 1.5; }
+    .expect { display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
+    .stop { background: #fdecee; color: #b0101c; } .pause { background: #fff4e5; color: #9a4b06; }
+    .gentle { background: #fff8db; color: #7a5d00; } .ok { background: #e7f6ee; color: #136c3d; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Test QR codes</h1>
+    <p class="intro">Made-up PayNow QR codes for trying the SpellBreak QR check (SCRUM-49). The payees, UEN and mobile numbers are synthetic.
+      Open this page on your computer and use <strong>Scan and pay → Take a photo</strong> on the phone, or save a picture and use <strong>Choose a picture</strong>.</p>
+    <div class="grid">
+      <figure><img src="fake-ura-fine.png" alt="QR code: fake URA parking fine" />
+        <figcaption><strong>Fake URA parking fine</strong><p>S$180 to TAN AH KOW, a personal mobile number. Choose “Government fine”.</p><span class="expect pause">Pause: fines are never paid to individuals</span></figcaption></figure>
+      <figure><img src="kopi-corner.png" alt="QR code: Kopi Corner coffee shop" />
+        <figcaption><strong>Kopi Corner (coffee shop)</strong><p>S$4.80 to KOPI CORNER PTE LTD, a registered business (UEN).</p><span class="expect ok">Pay normally</span></figcaption></figure>
+      <figure><img src="charity-drive.png" alt="QR code: fake charity drive" />
+        <figcaption><strong>“Hope for Kids” donation</strong><p>S$50 to a personal mobile number. Choose “Charity”.</p><span class="expect pause">Pause: charities don’t collect to personal accounts</span></figcaption></figure>
+      <figure><img src="carousell-seller.png" alt="QR code: Carousell seller" />
+        <figcaption><strong>Carousell seller</strong><p>LIM SIEW LING, a personal account, no amount (you type it). Choose “Shop or merchant”, or “A person”.</p><span class="expect gentle">Shop: gentle check. A person: pay normally</span></figcaption></figure>
+      <figure><img src="fake-website.png" alt="QR code: website link" />
+        <figcaption><strong>“Pay your fine” website</strong><p>A QR that opens https://ura-fines-sg.com instead of paying anyone.</p><span class="expect stop">Stop: opens a website</span></figcaption></figure>
+      <figure><img src="tampered-qr.png" alt="QR code: changed payment QR" />
+        <figcaption><strong>Changed QR</strong><p>The URA QR with one letter of the name changed, so its built-in checksum no longer matches.</p><span class="expect stop">Stop: changed or damaged</span></figcaption></figure>
+    </div>
+    <p class="intro" style="margin-top:24px"><strong>Reported payee:</strong> report a QR as one customer (for example Jason), then log in as another (Alex) and scan the same QR. It stops with “This payee has been reported as a scam”.</p>
+  </main>
+</body>
+</html>

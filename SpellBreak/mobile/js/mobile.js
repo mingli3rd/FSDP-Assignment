@@ -5,10 +5,13 @@
 //   Transfer:   transfer (E2) -> Smart Pause sheet (E3) -> verify (E4: check what they sent) -> result (E5)
 //               Real: the account, the Smart Pause check (POST /api/transfers, SCRUM-19), the checks
 //               (POST /api/checks and /api/checks/media) and the report (POST /api/cases).
-//   QR payment: scan (E6) -> purpose sheet -> qr-mismatch (E7)          (prototype screens)
+//   QR payment: scan (E6: read a PayNow QR from a photo) -> pay (E7), checked on the server (SCRUM-49)
 //   Login:      onetoken (E8)                                           (prototype screen)
 //   Statements: statements (E9) -> purpose sheet -> statement-stop (E10) (prototype screens)
 //   Setup:      security (E1), saved to the customer's account (GET/PUT /api/settings)
+//
+// Everything SpellBreak does here goes through the reusable SpellBreak module (js/spellbreak.js, SCRUM-48):
+// its API client, the customer's settings, the pop-ups, the transfer hook and the QR check.
 
 // ---------- Helpers ----------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -91,7 +94,7 @@ function load() {
 function save() {
   try { localStorage.setItem("sb_mobile", JSON.stringify(state)); } catch (e) { /* storage blocked */ }
   if (bank.user && bank.user.role === "customer") {
-    api("/settings", { method: "PUT", body: { extension_on: state.on, features: state.features } }).then((r) => {
+    SpellBreak.saveSettings({ extension_on: state.on, features: state.features }).then((r) => {
       if (!r.ok) toast(r.data.error || "Couldn’t save your settings.");
     });
   }
@@ -99,21 +102,8 @@ function save() {
 const active = (f) => state.on && state.features[f];
 
 // ---------- Account (SCRUM-19): the logged-in customer's simulated bank account ----------
-// /api requests go to the SpellBreak API through mobile-server.js, with the login cookie.
-async function api(path, options = {}) {
-  try {
-    const response = await fetch(`/api${path}`, {
-      credentials: "include",
-      ...options,
-      headers: options.body ? { "Content-Type": "application/json" } : undefined,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    const data = await response.json().catch(() => ({}));
-    return { ok: response.ok, status: response.status, data };
-  } catch (error) {
-    return { ok: false, status: 0, data: { error: "Couldn’t reach SpellBreak. Is the server running (npm run dev)?" } };
-  }
-}
+// /api requests go to the SpellBreak API through mobile-server.js, with the login cookie (SpellBreak module).
+const api = SpellBreak.api;
 
 const bank = { user: null, account: null, error: "", loaded: false };
 let pending = null;    // the transfer waiting on the Smart Pause sheet: { id, payee_name, payee_account, amount, isNew, reasons }
@@ -127,14 +117,15 @@ async function loadAccount() {
   bank.account = null;
   bank.error = "";
   if (bank.user && bank.user.role === "customer") {
-    const [acc, settings] = await Promise.all([api("/account"), api("/settings")]);
+    const [acc, settings] = await Promise.all([api("/account"), SpellBreak.loadSettings()]);
     if (acc.ok) bank.account = acc.data;
     else bank.error = acc.data.error || "Couldn’t load your account.";
-    if (settings.ok) {
-      state.on = settings.data.extension_on;
-      Object.keys(state.features).forEach((k) => (state.features[k] = Boolean(settings.data.features[k])));
+    if (settings) {
+      state.on = settings.extension_on;
+      Object.keys(state.features).forEach((k) => (state.features[k] = Boolean(settings.features[k])));
     }
   } else if (bank.user) {
+    SpellBreak.clearSettings();
     bank.error = "Staff accounts don’t have a bank account. Log in as a customer.";
   } else if (me.status === 0) {
     bank.error = me.data.error;
@@ -352,24 +343,33 @@ const SCREENS = {
         error.hidden = true;
         button.disabled = true;
         button.textContent = active("pause") ? "Ollie is checking…" : "Sending…";
-        const r = await api("/transfers", { method: "POST", body });
+        // The SpellBreak transfer hook: risk check first, and the Smart Pause pop-up when needed
+        const r = await SpellBreak.guardTransfer(body);
         button.disabled = false;
         button.textContent = "Transfer now";
 
         if (r.status === 401) return go("login");
         if (!r.ok) {
-          error.textContent = r.data.error || "Couldn’t make this transfer.";
+          error.textContent = r.error;
           error.hidden = false;
           return;
         }
-        if (r.data.transfer.status === "paused") {
-          pending = { id: r.data.transfer.id, payee_name: body.payee_name, payee_account: body.payee_account, amount: body.amount, isNew: !savedPayee, reasons: r.data.smart_pause.reasons };
-          openSheet(smartPauseSheet(r.data.smart_pause));
-        } else {
-          lastSent = { payee_name: body.payee_name, amount: body.amount, paused: false };
+        if (r.transfer.status === "paused") {
+          pending = { id: r.transfer.id, payee_name: body.payee_name, payee_account: body.payee_account, amount: body.amount, isNew: !savedPayee, reasons: r.smartPause.reasons };
+          if (r.choice === "verify") return go("verify"); // still paused while they check
+          const paused = pending;
+          pending = null;
           await loadAccount();
-          go("sent");
+          if (r.choice === "cancel") {
+            toast("Transfer cancelled. Your money stayed in your account.");
+            return go("home");
+          }
+          lastSent = { payee_name: paused.payee_name, amount: paused.amount, paused: true };
+          return go("sent");
         }
+        lastSent = { payee_name: body.payee_name, amount: body.amount, paused: false };
+        await loadAccount();
+        go("sent");
       });
     },
   },
@@ -445,45 +445,140 @@ const SCREENS = {
     },
   },
 
-  // E6
+  // E6  Scan and pay: read a PayNow QR from a photo or a picture (jsQR), then the server checks it (SCRUM-49)
   scan: {
     code: "E6",
     title: "Scan and pay",
     back: "home",
     tab: "pay",
-    render: () => `
-      <div class="card qr-scanned"><span class="qr-art" aria-hidden="true"></span><div><div class="title" style="font-weight:700">QR scanned</div><div class="meta">PayNow QR, S$180.00</div>
-      ${active("qr") ? `<span class="badge signs" style="margin-top:6px">You haven’t paid this payee before</span>` : ""}</div></div>
-      ${active("qr")
-        ? `<div class="btn-stack"><button type="button" class="btn btn-primary" id="qrNext">Continue</button></div>`
-        : `<div class="card"><div class="row"><div class="grow"><div class="field-label">Pay to</div><div class="title">TAN AH KOW</div></div><span class="num title">S$180.00</span></div></div>
-           <div class="btn-stack"><button type="button" class="btn btn-primary" data-go="sent">Pay S$180.00</button></div>`}`,
+    render: () => {
+      if (!bank.account) return loginPrompt("Log in to pay with a QR code.");
+      return `
+      <div class="card scan-card">
+        <span class="qr-art" aria-hidden="true"></span>
+        <div class="grow"><div class="title">Scan a PayNow QR</div><div class="meta">Take a photo of the QR code, or choose a picture of it.</div></div>
+      </div>
+      <div class="btn-stack">
+        <label class="btn btn-primary" for="qrCamera">${icon("qr")}Take a photo</label>
+        <label class="btn btn-secondary" for="qrPicture">Choose a picture</label>
+      </div>
+      <input type="file" id="qrCamera" accept="image/*" capture="environment" hidden />
+      <input type="file" id="qrPicture" accept="image/*" hidden />
+      <p class="form-error" id="qrError" hidden></p>
+      <p class="meta" id="qrStatus" aria-live="polite" style="text-align:center;margin-top:10px"></p>
+      ${active("qr") ? `<div class="guard-note">${ollie()}<span>Ollie checks who a QR really pays before you pay.</span></div>` : ""}
+      <p class="small muted" style="text-align:center;margin-top:14px"><a href="samples/qr/" target="_blank" rel="noopener">Test QR codes</a> (made-up payees only)</p>`;
+    },
     mount(view) {
-      $("#qrNext", view)?.addEventListener("click", () => openSheet(qrPurposeSheet()));
-      if (active("qr")) openSheet(qrPurposeSheet());
+      const error = $("#qrError", view);
+      const status = $("#qrStatus", view);
+      view.querySelectorAll("input[type=file]").forEach((input) =>
+        input.addEventListener("change", async () => {
+          const file = input.files[0];
+          input.value = "";
+          if (!file) return;
+          error.hidden = true;
+          status.textContent = "Reading the QR code…";
+          const payload = await readQrFromImage(file);
+          if (!payload) {
+            status.textContent = "";
+            error.textContent = "Couldn’t find a QR code in that picture. Try a closer, sharper photo with the whole QR in it.";
+            error.hidden = false;
+            return;
+          }
+          status.textContent = active("qr") ? "Ollie is checking who this QR pays…" : "Reading the payment…";
+          const r = await SpellBreak.checkQr(payload);
+          status.textContent = "";
+          if (r.status === 401) return go("login");
+          if (!r.ok) {
+            error.textContent = r.data.error || "Couldn’t check this QR. Please try again.";
+            error.hidden = false;
+            return;
+          }
+          session.qr = { ...r.data, reviewed: false };
+          go("qr-pay");
+        })
+      );
     },
   },
 
-  // E7
-  "qr-mismatch": {
+  // E7  The bank's payment page for the scanned QR. The SpellBreak module asks what it's for and shows any warning.
+  "qr-pay": {
     code: "E7",
     title: "Scan and pay",
     back: "scan",
     tab: "pay",
-    render: () => `
+    render: () => {
+      const c = session.qr;
+      if (!c) return `${tip("Scan a QR code first.")}<div class="btn-stack"><button type="button" class="btn btn-primary" data-go="scan">Scan a QR</button></div>`;
+      const q = c.qr;
+      if (q.kind !== "paynow") {
+        const what = { website: "This QR opens a website, not a payment", invalid: "This QR code has been changed or is damaged", text: "This QR isn’t a payment" }[q.kind] || "This QR can’t be paid here";
+        return `
+        <div class="card"><div class="title">${escapeHtml(what)}</div>
+          ${q.url ? `<p class="meta" style="margin-top:6px;overflow-wrap:anywhere">${escapeHtml(q.url)}</p>` : ""}</div>
+        <div class="btn-stack"><button type="button" class="btn btn-secondary" data-go="scan">Scan another QR</button></div>`;
+      }
+      const ok = c.verdict && c.verdict.verdict === "ok" && c.verdict.code !== "protection_off" ? c.verdict.title : "";
+      return `
       <div class="card">
-        <div class="row"><div class="grow"><div class="field-label">Pay to</div><div class="title">TAN AH KOW</div><div class="meta">Personal account, PayNow</div></div><span class="num title">S$180.00</span></div>
+        <div class="row"><div class="grow"><div class="field-label">Pay to</div><div class="title">${escapeHtml(q.name || q.payee.detail)}</div>
+          <div class="meta">${escapeHtml(q.payee.type)}, ${escapeHtml(q.payee.detail)}</div></div>
+          <span class="badge ${q.payee.type === "Registered business" ? "clear" : "neutral"}">${q.payee.type === "Registered business" ? "Business" : "Person"}</span></div>
+        ${q.reference ? `<div class="row"><div class="grow"><div class="field-label">Reference</div><div class="title num">${escapeHtml(q.reference)}</div></div></div>` : ""}
       </div>
-      <div class="card" style="border-color:#f3c3c7">
-        <div class="pause-head">${ollie()}<div><div class="eyebrow">Smart Pause, QR check</div><h2 style="font-size:1.15rem">This QR pays a person, not a government agency</h2></div></div>
-        <p style="margin-top:10px;color:var(--ink-2)">You said this is a ${escapeHtml(session.qrPurpose || "government fine")}, but this QR pays a personal account. Government fines are never paid to individuals.</p>
-        <div class="compare"><div><span>You said</span><strong>${escapeHtml(session.qrPurposeShort || "Government fine")}</strong></div><div><span>This QR pays</span><strong>Personal account</strong></div></div>
+      <div class="card">
+        <label class="field-label" for="qrAmount">Amount (S$)</label>
+        ${q.editable
+          ? `<input class="m-input amount num" id="qrAmount" inputmode="decimal" placeholder="0.00" value="${q.amount || ""}" autocomplete="off" />`
+          : `<div class="amount num" id="qrAmountFixed">${sgd(q.amount)}</div>`}
+        <div class="meta" style="margin-top:8px">From ${escapeHtml(bank.account ? bank.account.account_name : "your account")}, ${bank.account ? sgd(bank.account.balance) : ""} available</div>
       </div>
+      ${ok ? `<div class="guard-note">${ollie()}<span>${escapeHtml(ok)}.</span></div>` : ""}
+      <p class="form-error" id="qrPayError" hidden></p>
       <div class="btn-stack">
-        <button type="button" class="btn btn-primary" data-go="home" data-toast="Payment cancelled. Nothing was sent.">Cancel payment</button>
-        <button type="button" class="btn btn-secondary" data-go="reported-qr">${icon("report")}Report this QR</button>
-      </div>
-      <button type="button" class="text-btn" data-go="sent">Pay anyway</button>`,
+        <button type="button" class="btn btn-primary" id="qrPay">Pay${q.amount && !q.editable ? ` ${sgd(q.amount)}` : ""}</button>
+        <button type="button" class="btn btn-secondary" id="qrCancel">Cancel</button>
+      </div>`;
+    },
+    mount(view) {
+      const c = session.qr;
+      if (!c) return;
+      const error = $("#qrPayError", view);
+
+      $("#qrCancel", view)?.addEventListener("click", () => finishQr("cancel"));
+      $("#qrPay", view)?.addEventListener("click", async () => {
+        const amount = c.qr.editable ? Number(($("#qrAmount", view).value || "").replace(/[^0-9.]/g, "")) : null;
+        if (c.qr.editable && !(amount > 0)) {
+          error.textContent = "Enter the amount to pay.";
+          error.hidden = false;
+          return;
+        }
+        $("#qrPay", view).disabled = true;
+        const r = await SpellBreak.decideQr(c.id, "pay", amount);
+        $("#qrPay", view).disabled = false;
+        if (!r.ok) {
+          error.textContent = r.data.error || "Couldn’t pay. Please try again.";
+          error.hidden = false;
+          return;
+        }
+        lastSent = { payee_name: r.data.transfer.payee_name, amount: r.data.transfer.amount, paused: r.data.paidAnyway, qr: true };
+        session.qr = null;
+        await loadAccount();
+        go("sent");
+      });
+
+      // The SpellBreak side runs once per scanned QR: what is it for, and any warning
+      if (!c.reviewed) {
+        c.reviewed = true;
+        SpellBreak.reviewQr(c).then(({ verdict, choice }) => {
+          c.verdict = verdict;
+          if (choice === "cancel") return finishQr("cancel");
+          if (choice === "report") return finishQr("report");
+          if (c.qr.kind === "paynow") go("qr-pay"); // show what SpellBreak found next to the Pay button
+        });
+      }
+    },
   },
 
   // E8
@@ -578,7 +673,7 @@ const SCREENS = {
     render: () => `
       <div class="done bad"><span class="big-icon">${icon("send")}</span><h2>Payment sent</h2>
       ${lastSent ? `<p class="num"><strong>${sgd(lastSent.amount)}</strong> to ${escapeHtml(lastSent.payee_name)}${bank.account ? `. Balance now ${sgd(bank.account.balance)}` : ""}.</p>` : ""}
-      <p>${!state.on ? "Tip: turn on the scam protection extension so Ollie can pause unusual payments." : lastSent && lastSent.paused ? "Smart Pause saved why it paused this transfer, in case you need to report it later." : ""}</p></div>
+      <p>${!state.on ? "Tip: turn on the scam protection extension so Ollie can pause unusual payments." : lastSent && lastSent.paused ? (lastSent.qr ? "SpellBreak saved its warning about this QR, in case you need to report it later." : "Smart Pause saved why it paused this transfer, in case you need to report it later.") : ""}</p></div>
       <div class="btn-stack"><button type="button" class="btn btn-secondary" data-go="home">Back to home</button>${state.on ? "" : `<button type="button" class="btn btn-primary" data-go="security">Turn on scam protection</button>`}</div>`,
     mount() {
       lastSent = null; // shown once, so a later "sent" screen (like a QR payment) doesn't repeat it
@@ -603,8 +698,9 @@ const SCREENS = {
     back: "home",
     tab: "pay",
     render: () => `
-      <div class="done good"><span class="big-icon">${icon("check")}</span><h2>QR reported, payment cancelled</h2>
-      <p>Thanks. Other customers will be warned before paying this QR.</p><span class="case-ref num">Case RC-2042</span></div>
+      <div class="done good"><span class="big-icon">${icon("check")}</span><h2>QR reported, nothing was paid</h2>
+      <p>Thanks. Other customers will be warned before paying this QR.</p>
+      ${lastReport ? `<span class="case-ref num">Case ${escapeHtml(lastReport.ref)}</span>` : ""}</div>
       <div class="btn-stack"><button type="button" class="btn btn-secondary" data-go="home">Back to home</button></div>`,
   },
   "reported-request": {
@@ -632,7 +728,7 @@ const SCREENS = {
 // What the customer chose on the Smart Pause sheet, saved on the server (SCRUM-19)
 async function decide(action, links = {}) {
   if (!pending) return true;
-  const r = await api(`/transfers/${pending.id}/decision`, { method: "POST", body: { action, ...links } });
+  const r = await SpellBreak.decideTransfer(pending.id, action, links);
   if (!r.ok) {
     toast(r.data.error || "Couldn’t save your choice.");
     return false;
@@ -641,76 +737,6 @@ async function decide(action, links = {}) {
   if (action !== "verified") pending = null; // still waiting while they verify
   await loadAccount();
   return true;
-}
-
-// E3 Smart Pause: the reasons come from the server's check of this transfer
-function smartPauseSheet(result) {
-  return {
-    code: "E3",
-    html: `
-      <div class="pause-head">${ollie()}<div><div class="eyebrow">Smart Pause</div><h2 id="sheetTitle">Let’s pause for a moment</h2></div></div>
-      <p style="margin-top:12px;color:var(--ink-2)">This transfer is different from your usual ones:</p>
-      <ul class="reasons">
-        ${result.reasons.map((r) => `<li>${icon("alert")}${escapeHtml(r)}</li>`).join("")}
-      </ul>
-      <div class="btn-stack">
-        ${active("spellbreak")
-          ? `<button type="button" class="btn btn-primary" id="pauseVerify">Verify first</button>`
-          : `<button type="button" class="btn btn-primary" id="pauseCancel">Cancel transfer</button>`}
-        <button type="button" class="btn btn-ghost" id="pauseProceed">I know what I’m doing</button>
-      </div>`,
-    mount(el) {
-      $("#pauseVerify", el)?.addEventListener("click", async () => {
-        if (await decide("verified")) go("verify");
-      });
-      $("#pauseCancel", el)?.addEventListener("click", async () => {
-        if (await decide("cancelled")) {
-          toast("Transfer cancelled");
-          go("home");
-        }
-      });
-      $("#pauseProceed", el).addEventListener("click", async () => {
-        if (await decide("proceeded")) go("sent");
-      });
-    },
-  };
-}
-
-// E6 purpose question
-function qrPurposeSheet() {
-  const opts = [
-    ["gov", "Government fine", "For example URA, LTA or HDB"],
-    ["charity", "Charity", "A donation"],
-    ["shop", "Shop or merchant", "Buying something"],
-    ["person", "A person", "Friend, family or seller"],
-  ];
-  return {
-    code: "E6",
-    html: `
-      <h2 id="sheetTitle" style="font-size:1.25rem">What are you paying for?</h2>
-      <p class="muted small" style="margin:4px 0 14px">One tap, so we can check the QR matches.</p>
-      <div class="options" role="radiogroup" aria-labelledby="sheetTitle" id="qrOptions">
-        ${opts.map(([v, t, s]) => `<button type="button" class="option" role="radio" aria-checked="false" data-v="${v}" data-label="${t}"><span class="radio"></span><span class="grow"><strong>${t}</strong><span class="sub">${s}</span></span></button>`).join("")}
-      </div>
-      <div class="btn-stack"><button type="button" class="btn btn-primary" id="qrContinue" disabled>Continue</button></div>`,
-    mount(sheet) {
-      let picked = null;
-      sheet.querySelectorAll(".option").forEach((o) =>
-        o.addEventListener("click", () => {
-          picked = o;
-          sheet.querySelectorAll(".option").forEach((x) => x.setAttribute("aria-checked", String(x === o)));
-          $("#qrContinue", sheet).disabled = false;
-        })
-      );
-      $("#qrContinue", sheet).addEventListener("click", () => {
-        session.qrPurposeShort = picked.dataset.label;
-        session.qrPurpose = picked.dataset.v === "gov" ? "URA fine" : picked.dataset.label.toLowerCase();
-        // The QR pays a personal account: only a mismatch for government, charity or shop payments
-        if (picked.dataset.v === "person") { closeSheet(); go("sent"); }
-        else go("qr-mismatch");
-      });
-    },
-  };
 }
 
 // E9 who is the statement for?
@@ -759,6 +785,56 @@ function statementSheet() {
 
 // QR and statement screens remember the customer's answers here
 const session = {};
+
+// ---------- QR payment (SCRUM-49) ----------
+// Reads the QR code in a photo or picture with jsQR (js/vendor/jsQR.js). Big photos are tried smaller first.
+async function readQrFromImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    for (const max of [1200, 2400]) {
+      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.round(img.naturalWidth * scale);
+      const h = Math.round(img.naturalHeight * scale);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const code = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "attemptBoth" });
+      if (code && code.data) return code.data;
+      if (scale === 1) break;
+    }
+    return null;
+  } catch (error) {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Cancel, or report the QR (a real case for the triage team)
+async function finishQr(action) {
+  const c = session.qr;
+  if (!c) return go("scan");
+  const r = await SpellBreak.decideQr(c.id, action);
+  session.qr = null;
+  if (!r.ok) {
+    toast(r.data.error || "Couldn’t save that. Please try again.");
+    return go("scan");
+  }
+  if (action === "report") {
+    lastReport = { ref: r.data.ref, transferCancelled: false };
+    return go("reported-qr");
+  }
+  toast("Payment cancelled. Nothing was sent.");
+  go("home");
+}
 
 // ---------- Verify first: the real checks ----------
 const VERIFY_KINDS = {
@@ -1036,4 +1112,7 @@ document.addEventListener("click", (e) => {
 document.querySelectorAll("#tabbar [data-icon]").forEach((s) => (s.innerHTML = icon(s.dataset.icon)));
 
 // Load the logged-in customer's account, then start on the screen in the URL (e.g. #scan), or Home
+// The SpellBreak module shows its pop-ups inside the phone screen, with Ollie
+SpellBreak.init({ root: document.getElementById("screen"), mark: ollieSvg() });
+
 loadAccount().finally(() => go(SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : "home"));

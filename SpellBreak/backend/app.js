@@ -31,6 +31,10 @@ const scamTypeController = require("./controllers/scamTypeController");
 const transferController = require("./controllers/transferController");
 const { validateTransfer, validateDecision, validateTransferId } = require("./middlewares/transferValidation");
 const settingsController = require("./controllers/settingsController");
+
+// SCRUM-49: QR payment check
+const qrController = require("./controllers/qrController");
+const { validateQr, validatePurpose, validateQrDecision, validateQrId } = require("./middlewares/qrValidation");
 const { validateSettings } = require("./middlewares/settingsValidation");
 const { validateCaseFromCheck, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
 
@@ -82,6 +86,13 @@ app.post("/api/transfers/:id/decision", verifyToken, requireCustomer, validateTr
 // The customer's extension settings (on/off, features, how many signals before Smart Pause steps in)
 app.get("/api/settings", verifyToken, requireCustomer, settingsController.getSettings);
 app.put("/api/settings", verifyToken, requireCustomer, validateSettings, settingsController.updateSettings);
+
+// ===================== QR PAYMENT CHECK (SCRUM-49) =====================
+// The phone sends what the QR says; the server works out who it really pays and decides.
+// Paying makes a real payment; reporting sends a real case to the triage dashboard.
+app.post("/api/qr/check", verifyToken, requireCustomer, validateQr, qrController.checkQr);
+app.put("/api/qr/:id/purpose", verifyToken, requireCustomer, validateQrId, validatePurpose, qrController.setPurpose);
+app.post("/api/qr/:id/decision", verifyToken, requireCustomer, validateQrId, validateQrDecision, qrController.decideQr);
 
 // ===================== CASE ROUTES (customer) =====================
 // SCRUM-26: report a check the customer ran. The server builds the case from the saved check, so the
