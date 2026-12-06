@@ -123,6 +123,7 @@ async function decideTransfer(req, res) {
 
 module.exports = {
   OPENING_BALANCE,
+  accountFor,
   maskAccount,
   getAccount,
   checkTransfer,

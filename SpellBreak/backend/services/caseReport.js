@@ -115,6 +115,73 @@ function buildCaseFromCheck(check, options = {}) {
   };
 }
 
+// ---------- SCRUM-49: a case from a QR the customer reported ----------
+const QR_CASES = {
+  website: { type: "Phishing", looksLike: "QR code that opens a website" },
+  tampered: { type: "Other", looksLike: "Changed or damaged payment QR" },
+  reported: { type: "Other", looksLike: "QR paying a reported payee" },
+  personal_for_government: { type: "Impersonation", looksLike: "Fake government fine QR" },
+  personal_for_charity: { type: "Other", looksLike: "Fake charity QR" },
+  personal_for_shop: { type: "E-commerce", looksLike: "Seller QR paying a personal account" },
+};
+const QR_RISK = { stop: 90, pause: 80, gentle: 55 };
+
+/**
+ * @param qrCheck  the saved QR check (QrChecks row)
+ * @param qr       parseQr(qrCheck.payload)
+ * @param verdict  assessQr result
+ * @param purposeLabel what the customer said it was for, e.g. "Government fine"
+ */
+function buildCaseFromQr(qrCheck, qr, verdict, purposeLabel) {
+  const kind = QR_CASES[verdict.code] || { type: "Other", looksLike: "Suspicious payment QR" };
+  const amount = qrCheck.amount && qrCheck.amount > 0 ? Number(qrCheck.amount) : null;
+  const pays =
+    qr.kind === "paynow"
+      ? `${qr.payeeType === "uen" ? "Registered business" : "Personal account"}, ${qrCheck.payee_account}${qr.name ? ` (${qr.name})` : ""}`
+      : qr.kind === "website"
+        ? `Opens a website: ${qr.url}`
+        : "Couldn’t tell who it pays";
+
+  const evidence = [
+    `The QR ${qr.kind === "website" ? "opens" : "pays"}: ${pays.replace(/^Opens a website: /, "")}`,
+    amount ? `Amount on the QR: ${money(amount)}` : "",
+    qr.reference ? `Reference on the QR: ${qr.reference}` : "",
+    purposeLabel ? `Customer said it was for: ${purposeLabel}` : "",
+    `SpellBreak: ${verdict.title}. ${verdict.detail}`.trim(),
+  ].filter(Boolean);
+
+  const signals = [
+    "QR code",
+    qr.payeeType === "mobile" ? "Personal account" : "",
+    /^personal_for_/.test(verdict.code) ? "Purpose mismatch" : "",
+    verdict.code === "website" ? "Website QR" : "",
+    verdict.code === "reported" ? "Reported payee" : "",
+    verdict.code === "tampered" ? "Changed QR" : "",
+  ].filter(Boolean);
+
+  const summary = [
+    "Scam report from a SpellBreak QR check",
+    `Scanned: ${when(qrCheck.created_at)}`,
+    `The QR ${qr.kind === "website" ? "opens" : "pays"}: ${pays.replace(/^Opens a website: /, "")}`,
+    purposeLabel ? `Customer said it was for: ${purposeLabel}` : "",
+    amount ? `Amount: ${money(amount)}` : "",
+    `SpellBreak: ${verdict.title}`,
+  ].filter(Boolean).join("\n");
+
+  return {
+    check_id: null,
+    scam_type: kind.type,
+    looks_like: kind.looksLike,
+    risk_score: QR_RISK[verdict.verdict] || 40,
+    amount,
+    amount_note: amount ? `${money(amount)} by QR` : "",
+    source: "Mobile app, QR check",
+    evidence: clip(evidence.join("\n"), 4000),
+    signals,
+    summary: clip(summary, 2000),
+  };
+}
+
 // The case status in the customer's words (staff see the dashboard labels instead)
 function customerStatus(status, resolution) {
   if (status === "closed") return resolution === "scam" ? "Closed: OCBC confirmed it was a scam" : "Closed: OCBC found it was not a scam";
@@ -179,6 +246,7 @@ module.exports = {
   CASE_TYPES,
   SOURCES,
   buildCaseFromCheck,
+  buildCaseFromQr,
   customerStatus,
   customerTimeline,
 };

@@ -109,6 +109,26 @@ async function getTransferHistory(userId, days) {
   }
 }
 
+// Has the customer ever completed a transfer to this account? (SCRUM-49: "paid this payee before")
+// accountKey: the account in upper case with only letters and digits
+async function hasPaidPayee(userId, accountKey) {
+  try {
+    const connection = await sql.connect(dbConfig);
+    const request = connection.request();
+    request.input("user_id", sql.Int, userId);
+    request.input("account_key", sql.VarChar(60), accountKey);
+    const result = await request.query(`
+      SELECT TOP 1 1 AS paid FROM Transfers
+      WHERE user_id = @user_id AND status = 'completed'
+        AND REPLACE(REPLACE(REPLACE(UPPER(payee_account), ' ', ''), '-', ''), '.', '') = @account_key;
+    `);
+    return result.recordset.length > 0;
+  } catch (error) {
+    console.error("Database error:", error);
+    throw error;
+  }
+}
+
 // The latest transfers of any status, for the account screen
 async function getRecentTransfers(userId, limit) {
   try {
@@ -302,6 +322,7 @@ module.exports = {
   getSavedPayees,
   savePayee,
   getTransferHistory,
+  hasPaidPayee,
   getRecentTransfers,
   countReportsForAccount,
   createTransfer,

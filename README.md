@@ -39,7 +39,7 @@ An OCBC-style banking app with SpellBreak built in. On a computer it shows insid
 | Set up | E1: turn on SpellBreak and pick features. **Live**: saved to the customer's account |
 | Transfer with Smart Pause | E2 transfer → E3 **Smart Pause** with the reasons from the customer's own history → E4 **Verify first**: paste a message or upload a screenshot, voice note or video call → E5 the real result → cancel, report to OCBC, or go ahead. **Live** |
 | Verify first on its own | Check something before anyone asks for money, and report it. **Live** |
-| QR payment check | E6 "What are you paying for?" → E7 pause when a "government fine" QR pays a personal account |
+| Scan and pay with QR check | E6 take a photo of a PayNow QR or choose a picture of it → E7 the bank's payment page. SpellBreak asks what it is for and warns when the QR doesn't match (for example a "government fine" QR that pays a personal account). Cancel, report to OCBC, or pay. **Live** |
 | Login Code Guard | E8 |
 | Statement Shield | E9–E10 |
 
@@ -49,7 +49,11 @@ An OCBC-style banking app with SpellBreak built in. On a computer it shows insid
 
 The extension settings (on/off, features, signals before pausing) are saved to the customer's account, so the phone, the platform's Extension page and the server all use the same settings.
 
-The QR payment check (E6–E7), Login Code Guard (E8) and Statement Shield (E9–E10) are still **Prototype** screens.
+**QR check** reads the QR on the phone, then the server decides. It stops a QR that opens a website, a QR whose built-in checksum doesn't match (a sticker over the real one) and a payee other customers reported. For other PayNow QRs it asks what the payment is for and pauses when a government fine or a donation goes to a personal account. Paying makes a real transfer, reporting makes a real case on the staff dashboard, and every QR check is saved with what the customer chose. Test QR codes with made-up payees are at http://localhost:4000/samples/qr/.
+
+**The SpellBreak module** (`mobile/js/spellbreak.js`, SCRUM-48) is what puts these checks on any banking page: one script with a `SpellBreak` object that loads the customer's settings, guards a transfer, checks a QR and shows the warning overlay. A page adds the script and calls `SpellBreak.guardTransfer(...)` or `SpellBreak.checkQr(...)`, with no browser extension needed.
+
+Login Code Guard (E8) and Statement Shield (E9–E10) are still **Prototype** screens.
 
 The same check also feeds the risk score on Quick Scam Check: when the customer fills in "About to pay someone?", the payment's own risk comes from their account history on the server, never from the browser.
 
@@ -127,6 +131,8 @@ This also downloads `ffmpeg-static`, which the deepfake scan uses to take frames
    - Optional, for realistic demo data: run `SpellBreak/database/migrations/scrum25_analytics_demo_seed.sql`. It adds about 220 synthetic cases over the last 60 days, from 42 synthetic customers, handled by 4 synthetic triage officers, each with a full audit trail. It is safe to run again, and `scrum25_analytics_demo_remove.sql` takes it all out.
 
    For Smart Pause: if your FSDP database was made with a `schema.sql` from **before** Smart Pause was added, run `SpellBreak/database/migrations/scrum19_smart_pause.sql` and then `SpellBreak/database/migrations/scrum19_extension_settings.sql` once. They add the `BankAccounts`, `SavedPayees` and `ExtensionSettings` tables. Both are safe to run again.
+
+   For the QR check: if your FSDP database was made with a `schema.sql` from **before** the QR check was added, run `SpellBreak/database/migrations/scrum49_qr_checks.sql` once. It adds the `QrChecks` table. It is safe to run again.
 
    For the deepfake scan: if your FSDP database was made with a `schema.sql` from **before** the deepfake scan was added, run `SpellBreak/database/migrations/scrum55_deepfake_cache.sql` once. It adds the `DeepfakeScans` table, which remembers each file's scan so the same file never uses up the free plan twice. It is safe to run again.
 
@@ -218,8 +224,10 @@ If a page still looks old after an update, press **Ctrl + F5** to reload without
 3. Open the **Voice or video** tab (or go to http://localhost:3000/scam-check.html?mode=video), upload the test video from step 6 and click **Check with Spellbreak** to run the deepfake scan.
 4. Open http://localhost:4000, tap **Log in**, choose **Jason Tan** and enter `Demo@1234`. Tap **Pay**, choose **New payee**, enter `Lee Wei Ming`, account `027-912345-6`, amount `20000`, and tap **Transfer now**: Smart Pause stops it and says why. Tap **Verify first**, upload the test video from step 6, and tap **Check with SpellBreak**. Then **Cancel and report**: you get a real case number, and the case appears on the staff dashboard.
 5. Pay **Mum & Dad** S$500 from Jason's saved payees: it goes straight through.
-6. Log in on the phone as **Alex Lim** and pay **Apex Trading Pte Ltd** (`451-302-2291`) S$4,800: Smart Pause also says another customer reported this account.
-7. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
+6. Still as Jason, tap **Scan & pay**, then **Choose a picture**, and pick `fake-ura-fine.png` (download it from http://localhost:4000/samples/qr/). Choose **Government fine**: SpellBreak warns that the QR pays a person. Tap **Report this QR** to get a case number. Then try `kopi-corner.png`, which pays a registered business and goes through.
+7. Log in on the phone as **Alex Lim** and pay **Apex Trading Pte Ltd** (`451-302-2291`) S$4,800: Smart Pause also says another customer reported this account.
+   Scan `fake-ura-fine.png` as Alex too: SpellBreak says another customer reported this payee.
+8. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
 
 ---
 
@@ -257,6 +265,7 @@ SpellBreak/
 │   ├── services/riskRules.js  AI-scam rules and the final risk score with reasons
 │   ├── services/scamLibrary.js  matches each check to the closest known AI-scam type
 │   ├── services/smartPause.js   Smart Pause: compares a transfer with the account's own history
+│   ├── services/qrCheck.js  reads PayNow QR codes and decides if one looks like a scam
 │   ├── scripts/            seedDemoUsers.js, seedSmartPause.js, deepfakeSample.js
 │   └── spike/              AI accuracy test (samples + results)
 ├── database/
@@ -265,6 +274,8 @@ SpellBreak/
 │   └── migrations/         updates for databases made with an older schema
 ├── frontend/               SpellBreak platform pages (HTML, css/, js/)
 └── mobile/                 mobile banking demo
+    ├── js/spellbreak.js    the SpellBreak module: settings, transfer guard, QR check, warning overlay
+    └── samples/qr/         test QR codes (made-up payees)
 ```
 
 ---
