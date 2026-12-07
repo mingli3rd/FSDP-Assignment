@@ -16,7 +16,11 @@ const express = require("express");
 const MOBILE_PORT = process.env.MOBILE_PORT || 4000;
 const API_PORT = process.env.PORT || 3000;
 
+const { securityHeaders } = require("./middlewares/securityHeaders");
+
 const mobile = express();
+mobile.disable("x-powered-by");
+mobile.use(securityHeaders);
 
 // ---- Forward /api/* to the main API (streams the body, so file uploads work too) ----
 mobile.use("/api", (req, res) => {

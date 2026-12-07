@@ -1,9 +1,9 @@
 // SCRUM-19: Smart Pause transfers. The model is mocked, so no database is needed.
 // The real Smart Pause check (services/smartPause.js) runs on the mocked history.
-class InsufficientFundsError extends Error {}
+class MockInsufficientFundsError extends Error {}
 
 jest.mock("../../models/transferModel", () => ({
-  InsufficientFundsError,
+  InsufficientFundsError: MockInsufficientFundsError,
   getAccount: jest.fn(),
   openAccount: jest.fn(),
   getSavedPayees: jest.fn(),
@@ -187,7 +187,7 @@ describe("transferController.decideTransfer", () => {
 
   test("not enough money when going ahead gives 400", async () => {
     transferModel.getTransferForUser.mockResolvedValue(paused);
-    transferModel.recordPauseDecision.mockRejectedValue(new InsufficientFundsError());
+    transferModel.recordPauseDecision.mockRejectedValue(new MockInsufficientFundsError());
     const res = mockRes();
     await transferController.decideTransfer({ user: JASON, params: { id: 55 }, body: { action: "proceeded" } }, res);
     expect(res.status).toHaveBeenCalledWith(400);

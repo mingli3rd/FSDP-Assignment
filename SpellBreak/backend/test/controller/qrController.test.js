@@ -1,8 +1,8 @@
 // SCRUM-49: QR payment check API. Models are mocked; the real QR rules run.
-class InsufficientFundsError extends Error {}
+class MockInsufficientFundsError extends Error {}
 jest.mock("../../models/qrModel", () => ({ createQrCheck: jest.fn(), getQrCheck: jest.fn(), setPurpose: jest.fn(), recordDecision: jest.fn(), countQrReports: jest.fn() }));
 jest.mock("../../models/transferModel", () => ({
-  InsufficientFundsError, hasPaidPayee: jest.fn(), countReportsForAccount: jest.fn(), createTransfer: jest.fn(), getAccount: jest.fn(), openAccount: jest.fn(),
+  InsufficientFundsError: MockInsufficientFundsError, hasPaidPayee: jest.fn(), countReportsForAccount: jest.fn(), createTransfer: jest.fn(), getAccount: jest.fn(), openAccount: jest.fn(),
 }));
 jest.mock("../../models/settingsModel", () => ({ getSettings: jest.fn() }));
 jest.mock("../../models/caseModel", () => ({ createCase: jest.fn() }));

@@ -16,7 +16,7 @@ Status: **Live** = runs on the backend and database. **Prototype** = working scr
 
 | Feature | What it does | Status |
 |---|---|---|
-| Register and log in | Customer and staff accounts, JWT in an HTTP-only cookie, passwords hashed with bcrypt | Live |
+| Register and log in | Customer and staff accounts, JWT in an HTTP-only cookie (Secure in production), passwords hashed with bcrypt. After 5 wrong passwords the email is locked for 15 minutes. Every page and API answer has security headers, so other sites can't show SpellBreak in a frame. | Live |
 | Quick Scam Check: text, link or screenshot | A multi-agent AI (text agent + image agent) checks the content and returns one of three results: **Likely scam**, **Some scam signs** or **No common scam signs** (never "Safe"), with the tricks it found, AI signs and safe next steps. Red flags are underlined in the message. | Live (when logged in as a customer) |
 | Privacy protection | Card numbers, NRIC/FIN numbers and OTPs are masked **before** anything is sent to the AI. Content is wrapped so instructions hidden inside a scam can't take over the AI. Only masked text is saved; uploaded images are not stored. | Live |
 | Known AI-scam library | 10 common AI-scam types (cloned family voice, deepfake boss, fake police officer on a video call, deepfake investment pitch, fake friend asking for a code, and more) stored in the `ScamTypes` table, each with a one-line explanation and its usual tricks. Every check is matched to the closest type, and the result shows which of its usual tricks were found (`GET /api/scam-types` lists the library). | Live |
@@ -48,6 +48,8 @@ An OCBC-style banking app with SpellBreak built in. On a computer it shows insid
 **Verify first** runs the same live checks as Quick Scam Check, together with the paused payment. **Report to OCBC** sends a real case to the Employee Triage Dashboard and links it to the transfer, so that payee counts as reported for every other customer from then on.
 
 The extension settings (on/off, features, signals before pausing) are saved to the customer's account, so the phone, the platform's Extension page and the server all use the same settings.
+
+All money amounts (transfers, QR payments, money at stake in a report) must be in whole cents: S$10.236 is refused, not rounded. The phone's Back button moves between screens, and leaving a Smart Pause or QR warning with Back cancels the payment.
 
 **QR check** reads the QR on the phone, then the server decides. It stops a QR that opens a website, a QR whose built-in checksum doesn't match (a sticker over the real one) and a payee other customers reported. For other PayNow QRs it asks what the payment is for and pauses when a government fine or a donation goes to a personal account. Paying makes a real transfer, reporting makes a real case on the staff dashboard, and every QR check is saved with what the customer chose. Test QR codes with made-up payees are at http://localhost:4000/samples/qr/.
 
@@ -213,6 +215,8 @@ Other commands:
 | `npm run mobile` | The mobile demo on its own (the API must already be running on port 3000) |
 | `npm run seed:pause` | Resets the Smart Pause demo accounts (Jason and Alex) |
 | `npm run deepfake:sample` | Checks that the Sightengine deepfake scan works with the provider's sample picture (add `-- --video` for a test video) |
+| `npm test` | All Jest tests: unit and integration (no database or API key needed) |
+| `npm run test:e2e` | The browser tests (see [Testing](#testing)) |
 | `npm run spike` | Runs the AI on the sample scam messages in `backend/spike/samples` and saves an accuracy report to `backend/spike/results` (needs an API key) |
 
 If a page still looks old after an update, press **Ctrl + F5** to reload without the browser cache.
@@ -228,6 +232,29 @@ If a page still looks old after an update, press **Ctrl + F5** to reload without
 7. Log in on the phone as **Alex Lim** and pay **Apex Trading Pte Ltd** (`451-302-2291`) S$4,800: Smart Pause also says another customer reported this account.
    Scan `fake-ura-fine.png` as Alex too: SpellBreak says another customer reported this payee.
 8. Log out and log in as the demo staff account to see the Employee Triage Dashboard and **Analytics**. Staff accounts only see the staff portal; opening a customer page sends them back to it.
+
+---
+
+## Testing
+
+There are three layers of tests. None of them need SQL Server, an OpenAI key or a Sightengine key.
+
+| Layer | Where | What it checks | Run (from `SpellBreak/backend`) |
+|---|---|---|---|
+| Unit | `backend/test/controller`, `test/model`, `test/middleware`, `test/services` | Controllers, models (mssql mocked, BED style), Joi validators, the login middleware, privacy masking and the scam rules | `npm run test:unit` |
+| Integration | `backend/test/integration` | The real `app.js` answering HTTP requests: login cookie, who can open which route, validation, error responses, Smart Pause, QR check and reports. Only the database and the AI are replaced. | `npm run test:integration` |
+| End to end | `SpellBreak/e2e` | Playwright drives Chrome through the real pages on both sites: login, register, Quick Scam Check, reporting, staff triage, Smart Pause and Scan & pay. Each test also fails on any JavaScript error or unexpected API error. | `npm run test:e2e` |
+
+The end-to-end tests start `e2e/fixture-server.js` themselves. It runs the real API and phone app on ports 3000 and 4000 with an in-memory database (filled by the same seed scripts) and the AI in its mock mode (`AI_MOCK=true`), so the results are the same every time. **Stop `npm run dev` first**, because it uses the same ports.
+
+One-time setup for the end-to-end tests (needs Python 3.10 or later):
+
+```bash
+pip install -r ../e2e/requirements.txt
+python -m playwright install chromium
+```
+
+Add `HEADED=1` (PowerShell: `$env:HEADED=1`) to watch the browser. To click around the test data yourself, run `npm run e2e:server` and log in as Jason, Alex or Nur Aisyah.
 
 ---
 
@@ -267,11 +294,13 @@ SpellBreak/
 │   ├── services/smartPause.js   Smart Pause: compares a transfer with the account's own history
 │   ├── services/qrCheck.js  reads PayNow QR codes and decides if one looks like a scam
 │   ├── scripts/            seedDemoUsers.js, seedSmartPause.js, deepfakeSample.js
+│   ├── test/               Jest: unit tests, and integration tests of the real routes
 │   └── spike/              AI accuracy test (samples + results)
 ├── database/
 │   ├── schema.sql          creates all tables
 │   ├── seed.sql            synthetic scam scenarios
 │   └── migrations/         updates for databases made with an older schema
+├── e2e/                    Playwright browser tests and the fixture server they run against
 ├── frontend/               SpellBreak platform pages (HTML, css/, js/)
 └── mobile/                 mobile banking demo
     ├── js/spellbreak.js    the SpellBreak module: settings, transfer guard, QR check, warning overlay

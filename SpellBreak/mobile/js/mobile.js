@@ -217,7 +217,8 @@ const SCREENS = {
         }
         await loadAccount();
         toast(`Logged in as ${bank.user.name}`);
-        go(bank.account ? "transfer" : "home");
+        // Back to the screen that asked you to log in (e.g. Scan & pay), with the login screen taken out of Back
+        go(bank.account && returnTo !== "login" ? returnTo : "home", { replace: true });
       });
       $("#logout", view)?.addEventListener("click", async () => {
         await api("/auth/logout", { method: "POST" });
@@ -362,7 +363,7 @@ const SCREENS = {
           await loadAccount();
           if (r.choice === "cancel") {
             toast("Transfer cancelled. Your money stayed in your account.");
-            return go("home");
+            return current === "transfer" ? go("home") : undefined; // Back already took them somewhere else
           }
           lastSent = { payee_name: paused.payee_name, amount: paused.amount, paused: true };
           return go("sent");
@@ -822,8 +823,10 @@ async function readQrFromImage(file) {
 async function finishQr(action) {
   const c = session.qr;
   if (!c) return go("scan");
+  const leftScreen = current !== "qr-pay"; // Back was pressed while SpellBreak was asking: save the cancel, stay put
   const r = await SpellBreak.decideQr(c.id, action);
   session.qr = null;
+  if (leftScreen) return toast(r.ok ? "Payment cancelled. Nothing was sent." : r.data.error || "Couldn’t save that.");
   if (!r.ok) {
     toast(r.data.error || "Couldn’t save that. Please try again.");
     return go("scan");
@@ -1059,10 +1062,18 @@ async function reportCase(button) {
 const view = $("#view");
 const appbar = $("#appbar");
 let current = "home";
+let started = false; // the first screen replaces the history entry instead of adding one
+let returnTo = "home"; // where to go after logging in
 
-function go(name) {
+// options.fromHistory: the browser's Back/Forward asked for this screen (don't add a history entry)
+// options.replace: swap the current history entry instead of adding one (used after logging in)
+function go(name, options = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
+  if (name === "login" && current !== "login") returnTo = current;
+  SpellBreak.close(); // leaving a screen closes its SpellBreak pop-up (a paused payment counts as cancelled)
+  const first = !started;
+  started = true;
   current = name;
   closeSheet(true);
 
@@ -1079,8 +1090,17 @@ function go(name) {
     if (t.dataset.tab === screen.tab) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
   });
-  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  // Each screen is a history entry, so the phone's Back button goes back a screen
+  if (location.hash !== `#${name}` && !options.fromHistory) {
+    if (first || options.replace) history.replaceState(null, "", `#${name}`);
+    else history.pushState(null, "", `#${name}`);
+  }
 }
+
+window.addEventListener("popstate", () => {
+  const name = location.hash.slice(1);
+  go(SCREENS[name] ? name : "home", { fromHistory: true });
+});
 
 function openSheet(sheet) {
   const el = $("#sheet");

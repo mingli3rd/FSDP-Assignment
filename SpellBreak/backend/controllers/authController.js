@@ -1,6 +1,21 @@
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const userModel = require("../models/userModel");
+const loginAttempts = require("../services/loginAttempts");
+
+// The token cookie: HTTP-only always, and Secure (HTTPS only) when running in production
+function cookieOptions() {
+  return { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" };
+}
+
+// 429 with how long to wait. Retry-After is in seconds.
+function tooManyAttempts(res, waitMs) {
+  const minutes = Math.ceil(waitMs / 60000);
+  res.set("Retry-After", String(Math.ceil(waitMs / 1000)));
+  return res.status(429).json({
+    error: `Too many wrong passwords. For your safety, try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+  });
+}
 
 // Register a new customer account
 async function register(req, res) {
@@ -28,15 +43,19 @@ async function login(req, res) {
   try {
     const { email, password } = req.body;
 
-    const user = await userModel.getUserAuthByEmail(email);
-    if (!user) {
-      return res.status(401).json({ error: "Invalid email or password" });
-    }
+    // Locked after too many wrong passwords: don't even check this one
+    const wait = loginAttempts.lockedFor(email);
+    if (wait) return tooManyAttempts(res, wait);
 
-    const passwordMatches = await bcrypt.compare(password, user.password_hash);
+    const user = await userModel.getUserAuthByEmail(email);
+    const passwordMatches = user ? await bcrypt.compare(password, user.password_hash) : false;
     if (!passwordMatches) {
+      // An unknown email counts the same as a wrong password, so the answer never reveals which emails exist
+      const lock = loginAttempts.recordFailure(email);
+      if (lock) return tooManyAttempts(res, lock);
       return res.status(401).json({ error: "Invalid email or password" });
     }
+    loginAttempts.recordSuccess(email);
 
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
@@ -45,11 +64,7 @@ async function login(req, res) {
     );
 
     // Same approach as BED: JWT stored in an HTTP-only cookie named "token"
-    res.cookie("token", token, {
-      httpOnly: true,
-      sameSite: "lax",
-      maxAge: 24 * 60 * 60 * 1000, // 1 day
-    });
+    res.cookie("token", token, { ...cookieOptions(), maxAge: 24 * 60 * 60 * 1000 }); // 1 day
 
     res.status(200).json({
       message: "Logged in",
@@ -62,7 +77,7 @@ async function login(req, res) {
 }
 
 function logout(req, res) {
-  res.clearCookie("token");
+  res.clearCookie("token", cookieOptions());
   res.status(200).json({ message: "Logged out" });
 }
 

@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { wholeCents, CENTS_MESSAGE } = require("../services/money");
 
 // Optional: the payment the customer is about to make (SCRUM-56 payee match). Shared by both checks.
 const paymentFields = {
@@ -12,8 +13,9 @@ const paymentFields = {
     .allow("")
     .optional()
     .messages({ "string.pattern.base": "Payee account or phone can only have numbers, spaces and dashes." }),
-  amount: Joi.number().min(0).max(10000000).allow("").optional().messages({
+  amount: Joi.number().min(0).max(10000000).custom(wholeCents).allow("").optional().messages({
     "number.base": "Amount must be a number.",
+    "number.cents": CENTS_MESSAGE + ".",
   }),
 };
 

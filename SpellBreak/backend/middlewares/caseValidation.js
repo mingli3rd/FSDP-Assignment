@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { wholeCents, CENTS_MESSAGE } = require("../services/money");
 
 // Validation schema for the one-tap report (POST /api/cases)
 const createCaseSchema = Joi.object({
@@ -16,8 +17,9 @@ const createCaseSchema = Joi.object({
     "number.max": "Risk score must be between 0 and 100",
     "any.required": "Risk score is required",
   }),
-  amount: Joi.number().min(0).max(100000000).precision(2).allow(null).optional().messages({
+  amount: Joi.number().min(0).max(100000000).custom(wholeCents).allow(null).optional().messages({
     "number.min": "Amount cannot be negative",
+    "number.cents": CENTS_MESSAGE,
   }),
   amount_note: Joi.string().trim().max(150).allow("").optional(),
   source: Joi.string().trim().max(100).required().messages({
@@ -44,9 +46,10 @@ const caseFromCheckSchema = Joi.object({
   note: Joi.string().trim().max(1000).allow("").default("").messages({
     "string.max": "Your note is too long (max 1000 characters)",
   }),
-  amount: Joi.number().min(0).max(10000000).precision(2).allow(null).default(null).messages({
+  amount: Joi.number().min(0).max(10000000).custom(wholeCents).allow(null).default(null).messages({
     "number.base": "Amount must be a number",
     "number.min": "Amount cannot be negative",
+    "number.cents": CENTS_MESSAGE,
   }),
   from: Joi.string().valid("website", "mobile", "smart_pause").default("website"),
 });

@@ -144,10 +144,11 @@ const SpellBreak = (() => {
         { id: "proceed", label: "I know what I’m doing", variant: "ghost" },
       ],
     });
-    const action = { verify: "verified", cancel: "cancelled", proceed: "proceeded" }[picked];
+    const choice = picked || "cancel"; // closed without a choice (e.g. the page changed): nothing is sent
+    const action = { verify: "verified", cancel: "cancelled", proceed: "proceeded" }[choice];
     const saved = await decideTransfer(r.data.transfer.id, action);
     if (!saved.ok) return { ok: false, error: saved.data.error || "Couldn’t save your choice.", transfer: r.data.transfer };
-    return { ...result, choice: picked };
+    return { ...result, choice };
   }
 
   // What the customer did with a paused transfer: proceeded, cancelled, verified or reported

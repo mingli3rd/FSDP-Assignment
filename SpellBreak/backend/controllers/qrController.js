@@ -3,6 +3,7 @@ const transferModel = require("../models/transferModel");
 const settingsModel = require("../models/settingsModel");
 const caseModel = require("../models/caseModel");
 const qrCheck = require("../services/qrCheck");
+const money = require("../services/money");
 const caseReport = require("../services/caseReport");
 const caseRules = require("../services/caseRules");
 const { accountKey } = require("../services/smartPause");
@@ -113,6 +114,10 @@ async function decideQr(req, res) {
     if (qr.kind !== "paynow") return res.status(400).json({ error: "This QR can't be paid. It isn't a payment QR." });
     const amount = qr.amount && !qr.editable ? qr.amount : req.body.amount || qr.amount;
     if (!amount) return res.status(400).json({ error: "Enter the amount to pay." });
+    // The amount can come from inside the QR, so it gets the same limits as POST /api/transfers
+    if (!money.isValidPayment(amount)) {
+      return res.status(400).json({ error: "This QR's amount isn't a valid payment. Don't pay it, and ask for a new QR." });
+    }
     const account = await accountFor(req.user.id);
     if (amount > account.balance) return res.status(400).json({ error: "You don't have enough money in your account for this payment." });
 

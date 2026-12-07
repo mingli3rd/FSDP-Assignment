@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { MAX_PAYMENT, wholeCents, CENTS_MESSAGE } = require("../services/money");
 
 // SCRUM-19: Smart Pause transfers (simulated bank, fake account numbers only)
 
@@ -21,9 +22,10 @@ const transferSchema = Joi.object({
       "string.min": "Payee account number is too short",
       "string.pattern.base": "Payee account number can only have numbers, spaces and dashes",
     }),
-  amount: Joi.number().greater(0).max(1000000).precision(2).required().messages({
+  amount: Joi.number().greater(0).max(MAX_PAYMENT).custom(wholeCents).required().messages({
     "number.base": "Amount must be a number",
     "number.greater": "Amount must be more than S$0",
+    "number.cents": CENTS_MESSAGE,
     "number.max": "Amount is too large for this demo (max S$1,000,000)",
     "any.required": "Amount is required",
   }),

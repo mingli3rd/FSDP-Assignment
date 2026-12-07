@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { MAX_PAYMENT, wholeCents, CENTS_MESSAGE } = require("../services/money");
 
 // SCRUM-49: QR payment check
 
@@ -26,9 +27,11 @@ const decisionSchema = Joi.object({
     "any.required": "action is required",
   }),
   // only needed when the QR has no fixed amount
-  amount: Joi.number().greater(0).max(1000000).precision(2).messages({
+  amount: Joi.number().greater(0).max(MAX_PAYMENT).custom(wholeCents).messages({
     "number.base": "Amount must be a number",
     "number.greater": "Amount must be more than S$0",
+    "number.max": "Amount is too large for this demo (max S$1,000,000)",
+    "number.cents": CENTS_MESSAGE,
   }),
 });
 

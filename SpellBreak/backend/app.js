@@ -38,9 +38,13 @@ const { validateQr, validatePurpose, validateQrDecision, validateQrId } = requir
 const { validateSettings } = require("./middlewares/settingsValidation");
 const { validateCaseFromCheck, validateCaseAction, validateCaseId } = require("./middlewares/caseValidation");
 
+const { securityHeaders } = require("./middlewares/securityHeaders");
+
 const app = express();
 const port = process.env.PORT || 3000;
 
+app.disable("x-powered-by"); // don't tell everyone which server software this is
+app.use(securityHeaders);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -54,7 +58,8 @@ app.get("/api/health", async (req, res) => {
     res.status(200).json({ status: "ok", scenarios: result.recordset[0].scenarios });
   } catch (error) {
     console.error("Health check error:", error);
-    res.status(500).json({ status: "error", message: error.message });
+    // The real error stays in the server log: it can name the database server
+    res.status(500).json({ status: "error", message: "Can't reach the database" });
   }
 });
 
@@ -107,17 +112,39 @@ app.get("/api/employee/cases", verifyToken, requireEmployee, caseController.list
 app.get("/api/employee/cases/:id", verifyToken, requireEmployee, validateCaseId, caseController.getCase);
 app.post("/api/employee/cases/:id/actions", verifyToken, requireEmployee, validateCaseId, validateCaseAction, caseController.applyAction);
 
-// Mobile banking demo (extension screens) on port 4000 - see mobile-server.js
-require("./mobile-server");
-
-app.listen(port, () => {
-  console.log(`Server running on port ${port}`);
-  console.log(`→ http://localhost:${port}`);
+// ===================== NOT FOUND AND ERRORS =====================
+// Every /api answer is JSON { error }, so the pages can always show the message
+app.use("/api", (req, res) => {
+  res.status(404).json({ error: "This API route doesn't exist." });
 });
 
-process.on("SIGINT", async () => {
-  console.log("Server is gracefully shutting down");
-  await sql.close();
-  console.log("Database connections closed");
-  process.exit(0);
+// Errors from express.json / urlencoded (a broken or too-large body) and anything unexpected.
+// Without this, Express sends an HTML page with the stack trace.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err.type === "entity.parse.failed") return res.status(400).json({ error: "The request body isn't valid JSON." });
+  if (err.type === "entity.too.large") return res.status(413).json({ error: "The request is too large." });
+  console.error("Unhandled error:", err);
+  res.status(500).json({ error: "Something went wrong on the server. Please try again." });
 });
+
+// Only start the servers when this file is run (npm run dev / npm start).
+// Tests require app.js to get the app without starting anything (test/integration, e2e).
+if (require.main === module) {
+  // Mobile banking demo (extension screens) on port 4000 - see mobile-server.js
+  require("./mobile-server");
+
+  app.listen(port, () => {
+    console.log(`Server running on port ${port}`);
+    console.log(`→ http://localhost:${port}`);
+  });
+
+  process.on("SIGINT", async () => {
+    console.log("Server is gracefully shutting down");
+    await sql.close();
+    console.log("Database connections closed");
+    process.exit(0);
+  });
+}
+
+module.exports = app;

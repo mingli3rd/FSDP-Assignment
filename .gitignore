@@ -3,3 +3,7 @@ node_modules/
 
 # Test video made by npm run deepfake:sample -- --video
 SpellBreak/backend/samples/
+
+# Python caches from the E2E tests
+__pycache__/
+.pytest_cache/
